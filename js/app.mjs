@@ -9,7 +9,7 @@ import {
   FIELD_BY_KEY, CELL_SPEC, PROJECT_SPECS, MAX_PROJECTS, parseField, parseDecimal, plainDecimal,
   serializeHash, parseHash, defaultState, cleanName, localizeSampleProjects
 } from './state.mjs';
-import { toCsv, exportScenario, importScenario } from './export.mjs';
+import { toCsv, exportScenario, importScenario, buildCsvRows, stressRunwayText } from './export.mjs';
 import { cashflowChart, runwayChart } from './charts.mjs';
 import { runSelfTest } from './selftest.mjs';
 
@@ -41,7 +41,6 @@ function h(tag, attrs = {}, ...children) {
 }
 const L = (key, params) => t(state.lang, key, params);
 const $m = (n, dp = 0) => money(state.lang, n, dp);
-const runwayTextFor = (cf) => (cf.stress.cashOut ? L('st.cashOut') : cf.stress.runwayMonths === Infinity ? L('st.covered') : L('st.months', { n: num(state.lang, cf.stress.runwayMonths, 1) }));
 
 // ---------- form fields ----------
 function fieldError(code, spec) {
@@ -292,7 +291,7 @@ function refresh() {
   results = compute(state);
   const { tax, cf, pricing, projects } = results;
   const lang = state.lang;
-  const runwayText = runwayTextFor(cf);
+  const runwayText = stressRunwayText(lang, cf);
 
   setText('kpi-perPayout-v', pct(lang, tax.perPayoutRecommendedPct / 100, 1));
   setText('kpi-businessTax-v', $m(tax.businessTax));
@@ -307,7 +306,7 @@ function refresh() {
   const lines = [
     ['tax.line.gross', tax.grossReceipts], ['tax.line.expenses', -tax.expenses], ['tax.line.profit', tax.netProfit, 'strong'],
     ['tax.line.ne', tax.netEarningsSE], ['tax.line.ss', tax.ssTax], ['tax.line.medicare', tax.medicareTax],
-    tax.addlMedicare > 0 ? ['tax.line.addl', tax.addlMedicare] : null,
+    ['tax.line.addl', tax.addlMedicare],
     ['tax.line.se', tax.seTax, 'strong'], ['tax.line.half', -tax.deductibleHalfSE],
     ['tax.line.agi', tax.agi], ['tax.line.std', -tax.standardDeduction],
     state.qbi ? ['tax.line.qbi', -tax.qbiDeduction] : null,
@@ -388,7 +387,7 @@ function refresh() {
   setText('pr-min', pricing.minHourly === null ? L('pj.na') : $m(pricing.minHourly, 2));
   setText('pr-quote', pricing.minProjectQuote === null ? L('pj.na') : $m(pricing.minProjectQuote));
   $('pr-facts').replaceChildren(...[
-    ['pr.setAside', pct(lang, results.setAsidePct / 100, 2)], ['pr.revenue', $m(pricing.revenueNeeded, 2)],
+    ['pr.setAside', pct(lang, results.setAsidePct / 100, 2)], ['pr.revenue', pricing.revenueNeeded === null ? L('pj.na') : $m(pricing.revenueNeeded, 2)],
     ['pr.billableMonth', num(lang, pricing.billableHoursMonth, 2)], ['pr.totalMonth', num(lang, pricing.totalHoursMonth, 2)],
     ['pr.takeHome', $m(pricing.currentTakeHome, 2)], ['pr.effective', $m(pricing.effectiveHourly, 2)]
   ].flatMap(([k, v]) => [h('dt', { text: L(k) }), h('dd', { class: 'num', text: v })]));
@@ -488,7 +487,8 @@ function renderPrint() {
         [L('tax.line.federal'), $m(tax.federalTotal, 2)],
         [L('kpi.draw'), $m(cf.draw)],
         [L('pr.minHourly'), pricing.minHourly === null ? L('pj.na') : $m(pricing.minHourly, 2)],
-        [L('pr.minProject'), pricing.minProjectQuote === null ? L('pj.na') : $m(pricing.minProjectQuote)]
+        [L('pr.minProject'), pricing.minProjectQuote === null ? L('pj.na') : $m(pricing.minProjectQuote)],
+        [L('pr.revenue'), pricing.revenueNeeded === null ? L('pj.na') : $m(pricing.revenueNeeded, 2)]
       ])),
       h('section', {}, h('h2', { text: L('print.buckets') }), dl([
         [L('bucket.tax'), $m(cf.buckets.tax.setAside)],
@@ -504,7 +504,7 @@ function renderPrint() {
             h('td', { class: 'num', text: $m(q.penaltySafe, 2) }), h('td', { class: 'num', text: $m(q.reserve, 2) }), h('td', { class: 'num', text: $m(vaultPays[i], 2) })))))),
       h('section', {}, h('h2', { text: L('print.stress') }), dl([
         [L('print.status'), L(`st.status.${st.status}`)],
-        [L('st.runway'), runwayTextFor(cf)],
+        [L('st.runway'), stressRunwayText(lang, cf)],
         [L('st.bufferAt'), $m(st.bufferAtPause)],
         [L('st.burn'), $m(st.avgBurn)],
         [L('st.threshold'), $m(st.threshold)],
@@ -616,33 +616,6 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function buildCsvRows() {
-  const { tax, cf, pricing, projects } = results;
-  const rows = [
-    [L('app.title'), L('tax.year')], [L('disclaimer')], [L('print.profile'), L(`preset.${state.preset}.name`)], [],
-    [L('tax.results')],
-    ['tax.line.gross', tax.grossReceipts], ['tax.line.expenses', tax.expenses], ['tax.line.profit', tax.netProfit],
-    ['tax.line.ne', tax.netEarningsSE], ['tax.line.se', tax.seTax + tax.addlMedicare], ['tax.line.half', tax.deductibleHalfSE],
-    ['tax.line.agi', tax.agi], ['tax.line.std', tax.standardDeduction], ['tax.line.qbi', tax.qbiDeduction],
-    ['tax.line.ti', tax.taxableIncome], ['tax.line.income', tax.incomeTax], ['tax.line.federal', tax.federalTotal],
-    ['tax.line.state', tax.stateTax], ['tax.line.withholding', tax.withholding], ['tax.line.due', tax.balanceDue]
-  ].map((r) => (typeof r[0] === 'string' && r[0].startsWith('tax.line.') ? [L(r[0]), r[1]] : r));
-  rows.push([L('kpi.perPayout'), tax.perPayoutRecommendedPct], []);
-  rows.push([L('tax.quarterly')], ['tax.q.col.q', 'tax.q.col.due', 'tax.q.col.safe', 'tax.q.col.reserve', 'tax.q.col.vault'].map((k) => L(k)));
-  const vaultPays = [...cf.buckets.tax.payments, cf.buckets.tax.dueJan15];
-  tax.quarters.forEach((q, i) => rows.push([L('q.label', { q: q.q }), q.due, q.penaltySafe, q.reserve, vaultPays[i]]));
-  rows.push([], [L('cf.ledger')], ['month', 'income', 'expense', 'profit', 'taxSet', 'taxPaid', 'draw', 'skim', 'buffer'].map((k) => L(`ledger.${k}`)));
-  cf.months.forEach((x, m) => rows.push([L(`monthLong.${m}`), x.income, x.expense, x.profit, x.taxSet, x.taxPaid, x.draw, x.reinvest + x.bonus, x.buffer]));
-  rows.push([], [L('print.stress')], [L('st.runway'), cf.stress.runwayMonths === Infinity ? L('st.covered') : cf.stress.runwayMonths],
-    [L('st.bufferAt'), cf.stress.bufferAtPause], [L('st.burn'), cf.stress.avgBurn], [L('st.threshold'), cf.stress.threshold],
-    [L('st.shortfall'), cf.stress.shortfall], [L('st.safeDraw'), cf.stress.safeDraw], [L('print.status'), L(`st.status.${cf.stress.status}`)]);
-  rows.push([], [L('pr.results')], [L('pr.minHourly'), pricing.minHourly], [L('pr.minProject'), pricing.minProjectQuote],
-    [L('pr.revenue'), pricing.revenueNeeded], [L('pr.effective'), pricing.effectiveHourly]);
-  rows.push([], [L('pj.title')], ['pj.name', 'pj.fee', 'pj.est', 'pj.act', 'pj.quoted', 'pj.real', 'pj.creepCost'].map((k) => L(k)));
-  projects.rows.forEach((r) => rows.push([r.name, r.fee, r.estHours, r.actualHours, r.quotedRate, r.effectiveRate, r.creepCost]));
-  return rows;
-}
-
 async function importFile(input) {
   const file = input.files && input.files[0];
   if (!file) return;
@@ -686,7 +659,7 @@ function onClick(e) {
     buildShell(state.projects.length ? `#p-${Math.max(0, Number(el.dataset.remove) - 1)}-name` : '#pj-add');
     refresh();
   } else if (el.id === 'dl-csv') {
-    download(`hustleledger-2026-${state.preset}-${state.lang}.csv`, toCsv(buildCsvRows()), 'text/csv;charset=utf-8');
+    download(`hustleledger-2026-${state.preset}-${state.lang}.csv`, toCsv(buildCsvRows(state, results)), 'text/csv;charset=utf-8');
   } else if (el.id === 'dl-json') {
     download(`hustleledger-2026-${state.preset}.json`, exportScenario(state), 'application/json');
   } else if (el.id === 'copy-link') {

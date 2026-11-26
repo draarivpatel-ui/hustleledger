@@ -3,6 +3,7 @@
 
 import { FIELDS, FIELD_BY_KEY, parseField, plainDecimal, cleanName, defaultState, CELL_SPEC, PROJECT_SPECS, parseDecimal, MAX_PROJECTS, SCHEMA_VERSION, SAMPLE_KEY_RE, inferSampleKeys, localizeSampleProjects } from './state.mjs';
 import { getPreset } from './presets.mjs';
+import { t, num } from './i18n.mjs';
 
 // Leading characters a spreadsheet may skip before it decides a cell is a formula:
 // whitespace, C0 and C1 controls, and invisible format characters (zero-width, bidi marks,
@@ -36,6 +37,43 @@ export function csvCell(value) {
 /** RFC 4180 CSV with CRLF line endings and a UTF-8 BOM so spreadsheet apps read accents. */
 export function toCsv(rows) {
   return `\uFEFF${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}
+
+/** The stress runway wording shown on screen and exported, exactly the same in both places. */
+export function stressRunwayText(lang, cf) {
+  if (cf.stress.cashOut) return t(lang, 'st.cashOut');
+  if (cf.stress.runwayMonths === Infinity) return t(lang, 'st.covered');
+  return t(lang, 'st.months', { n: num(lang, cf.stress.runwayMonths, 1) });
+}
+
+/** Rows behind the CSV download. Text labels are localized; machine numeric cells stay numeric. */
+export function buildCsvRows(state, results) {
+  const L = (key, params) => t(state.lang, key, params);
+  const { tax, cf, pricing, projects } = results;
+  const rows = [
+    [L('app.title'), L('tax.year')], [L('disclaimer')], [L('print.profile'), L(`preset.${state.preset}.name`)], [],
+    [L('tax.results')],
+    ['tax.line.gross', tax.grossReceipts], ['tax.line.expenses', tax.expenses], ['tax.line.profit', tax.netProfit],
+    ['tax.line.ne', tax.netEarningsSE], ['tax.line.se', tax.seTax], ['tax.line.addl', tax.addlMedicare], ['tax.line.half', tax.deductibleHalfSE],
+    ['tax.line.agi', tax.agi], ['tax.line.std', tax.standardDeduction], ['tax.line.qbi', tax.qbiDeduction],
+    ['tax.line.ti', tax.taxableIncome], ['tax.line.income', tax.incomeTax], ['tax.line.federal', tax.federalTotal],
+    ['tax.line.state', tax.stateTax], ['tax.line.withholding', tax.withholding], ['tax.line.due', tax.balanceDue]
+  ].map((r) => (typeof r[0] === 'string' && r[0].startsWith('tax.line.') ? [L(r[0]), r[1]] : r));
+  rows.push([L('kpi.perPayout'), tax.perPayoutRecommendedPct], []);
+  rows.push([L('tax.quarterly')], ['tax.q.col.q', 'tax.q.col.due', 'tax.q.col.safe', 'tax.q.col.reserve', 'tax.q.col.vault'].map((k) => L(k)));
+  const vaultPays = [...cf.buckets.tax.payments, cf.buckets.tax.dueJan15];
+  tax.quarters.forEach((q, i) => rows.push([L('q.label', { q: q.q }), q.due, q.penaltySafe, q.reserve, vaultPays[i]]));
+  rows.push([], [L('cf.ledger')], ['month', 'income', 'expense', 'profit', 'taxSet', 'taxPaid', 'draw', 'skim', 'buffer'].map((k) => L(`ledger.${k}`)));
+  cf.months.forEach((x, m) => rows.push([L(`monthLong.${m}`), x.income, x.expense, x.profit, x.taxSet, x.taxPaid, x.draw, x.reinvest + x.bonus, x.buffer]));
+  rows.push([], [L('print.stress')], [L('st.runway'), stressRunwayText(state.lang, cf)],
+    [L('st.bufferAt'), cf.stress.bufferAtPause], [L('st.burn'), cf.stress.avgBurn], [L('st.threshold'), cf.stress.threshold],
+    [L('st.shortfall'), cf.stress.shortfall], [L('st.safeDraw'), cf.stress.safeDraw], [L('print.status'), L(`st.status.${cf.stress.status}`)]);
+  const pricingValue = (v) => (v === null ? L('pj.na') : v);
+  rows.push([], [L('pr.results')], [L('pr.minHourly'), pricingValue(pricing.minHourly)], [L('pr.minProject'), pricingValue(pricing.minProjectQuote)],
+    [L('pr.revenue'), pricingValue(pricing.revenueNeeded)], [L('pr.effective'), pricing.effectiveHourly]);
+  rows.push([], [L('pj.title')], ['pj.name', 'pj.fee', 'pj.est', 'pj.act', 'pj.quoted', 'pj.real', 'pj.creepCost'].map((k) => L(k)));
+  projects.rows.forEach((r) => rows.push([r.name, r.fee, r.estHours, r.actualHours, r.quotedRate, r.effectiveRate, r.creepCost]));
+  return rows;
 }
 
 // ---------- JSON scenario ----------

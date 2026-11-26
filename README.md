@@ -37,7 +37,7 @@ All constants live in `js/tax-engine.mjs` and apply to tax year 2026 only.
 | Net earnings from self-employment | 92.35% of net profit | Schedule SE line 4a |
 | SE tax filing threshold | net earnings of `$400` or more (92.35% of profit, not profit itself) | Schedule SE line 4c |
 | Social Security part of SE tax | 12.4% up to the OASDI wage base of `$184,500`, less W-2 Social Security wages | SSA 2026 contribution and benefit base |
-| Medicare part of SE tax | 2.9% with no cap, plus 0.9% Additional Medicare Tax on W-2 Medicare wages plus SE net earnings above `$200,000` single | Schedule SE, Form 8959 |
+| Medicare part of SE tax | 2.9% with no cap, plus 0.9% Additional Medicare Tax on the portion of W-2 Medicare wages plus Schedule SE-reportable net earnings above the `$200,000` single threshold; net earnings under the `$400` Schedule SE cutoff do not enter Form 8959 | Schedule SE, Form 8959 |
 | SE tax adjustment | 50% of SE tax is deducted from income | Schedule SE line 13 |
 | Standard deduction, single | `$16,100` | Rev. Proc. 2025-32 |
 | Standard deduction, dependent | greater of `$1,350` or earned income plus `$450`, never above `$16,100` | Rev. Proc. 2025-32, Pub 501 |
@@ -68,7 +68,7 @@ The buffer target each month is the larger of (buffer months x monthly need) and
 
 **60-day client pause.** The stress run removes either the biggest income line or all income for two months, keeps the same owner pay and the same (unforeseen) buffer targets, and reports the runway at the moment the pause hits (buffer divided by monthly burn), the action threshold (one month of need), the first month the buffer drops under it, any owner pay that cannot be covered, and the largest owner pay that would survive the pause. It also tracks cumulative cash month by month. If any month-end buffer drops below `$0`, the result is a Shortfall / Cash-Out even if a later month brings enough receipts to end the year positive, because later receipts cannot pay bills that were already due. The status is Act now on any cash-out, when pay runs short or runway is under 2 months, Watch when runway is under 3 months or the buffer crosses the threshold, and Steady otherwise.
 
-**Minimum viable rate.** Tax falls on profit, so take-home is (revenue minus overhead) x (1 minus set-aside). A loss stays a loss in full because the tax reserve is never negative. Working backward, revenue needed is goal / (1 minus set-aside) plus overhead, and the minimum hourly rate spreads that over billable hours per month (billable hours per week x (52 minus weeks off) / 12). A set-aside of 100% or more is infeasible rather than silently clamped. Unpaid admin and marketing time does not change the minimum rate, but it does lower your real pay per hour worked, which is what the minimum wage benchmark compares. Minimum wage laws protect employees rather than the self-employed, and the app says so.
+**Minimum viable rate.** Tax falls on profit, so take-home is (revenue minus overhead) x (1 minus set-aside). A loss stays a loss in full because the tax reserve is never negative. Working backward, revenue needed is goal / (1 minus set-aside) plus overhead, and the minimum hourly rate spreads that over billable hours per month (billable hours per week x (52 minus weeks off) / 12). A set-aside of 100% or more is infeasible rather than silently clamped, so the needed revenue, minimum rate and project quote are `n/a`, never zero. Unpaid admin and marketing time does not change the minimum rate, but it does lower your real pay per hour worked, which is what the minimum wage benchmark compares. Minimum wage laws protect employees rather than the self-employed, and the app says so.
 
 ## Not modeled
 
@@ -84,7 +84,7 @@ Leaving out the minimum QBI deduction, credits and the lower dividend rates can 
 
 - **One strict parser** (`parseDecimal` in `js/state.mjs`) guards every way a number enters, whether typed into a field, read from the URL hash, or imported from JSON. It accepts only digits with one optional fraction part and rejects empty strings, `NaN`, `Infinity`, `1e7`, `1e-7`, `0x10`, `50abc`, `.5`, `+5`, `1,000`, too many decimals and out-of-range values. Each rejection shows an inline error in English or Spanish while results keep the last valid value. Fields are `type="text"` with `inputmode="decimal"` so the browser never silently swallows bad text.
 - **The URL hash** is written with a plain-decimal serializer that never emits scientific notation (`0.0001` stays `0.0001`) and round-trips exactly. Project names truncate by Unicode code point, never through a surrogate pair, and lone surrogates are replaced before encoding. Unknown keys are ignored, and invalid values or broken escapes fall back to the sample value with a visible notice instead of throwing.
-- **CSV export** quotes every text cell and prefixes `'` to any text that starts with `=`, `+`, `-` or `@` (including full-width and minus-sign look-alikes), or a tab or carriage return, even after leading spaces, zero-width characters, bidi marks, BOMs or other invisible characters. Numbers are typed by the exporter and written plain.
+- **CSV export** quotes every text cell and prefixes `'` to any text that starts with `=`, `+`, `-` or `@` (including full-width and minus-sign look-alikes), or a tab or carriage return, even after leading spaces, zero-width characters, bidi marks, BOMs or other invisible characters. Numbers are typed by the exporter and written plain. Schedule SE tax and Additional Medicare Tax stay on separate rows, the stress runway uses the same wording as the screen, and infeasible pricing values are `n/a` rather than blank or zero.
 - **JSON import** refuses files over 256 KB, nesting deeper than six levels, any `__proto__`, `constructor` or `prototype` key at any depth, unknown fields, missing fields and wrong types, then builds a fresh state object from a whitelist.
 - **The page** has a Content Security Policy with `default-src 'self'` and `connect-src 'none'`. All text goes into the DOM through `textContent`, and `innerHTML` is only used for chart SVG built from escaped strings.
 
@@ -105,9 +105,9 @@ node tests/browser-audit.mjs
 
 | Suite | Count |
 | --- | --- |
-| Unit tests | 97 |
+| Unit tests | 102 |
 | Unit test files | 11 |
-| Browser audit checks | 299 |
+| Browser audit checks | 306 |
 | Print PDFs checked | 10 (4 profiles x English and Spanish, plus a maximum-range scenario in both), each exactly 1 page |
 
 The unit tests cover hand-worked tax vectors (the `$399` versus `$400` net earnings line, the OASDI cap boundary, dependent versus single deductions, state tax, quarterly thresholds and safe harbors), cash-flow conservation, cash-out detection and the vault schedule, pricing losses, infeasible rates and scope creep, safe-harbor, QBI phase-out and Additional Medicare Tax edges, the strict parser and plain-decimal hash round trip, Unicode-safe project names, stable sample keys, CSV injection defense, JSON validation, English and Spanish parity, chart layout and repository hygiene. `tests/readme-count.test.mjs` runs the rest of the suite with the TAP reporter and fails unless this table states the exact count, and the browser audit checks its own count the same way.

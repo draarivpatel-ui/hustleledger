@@ -19,7 +19,7 @@ export function computePricing(p) {
   const billableMonth = ((p.billableHoursWeek || 0) * weeks) / 12;
   const totalMonth = billableMonth / (1 - admin);
   const overhead = p.overheadMonthly || 0;
-  const revenueNeeded = reserveInfeasible ? 0 : (p.takeHomeGoal || 0) / (1 - t) + overhead;
+  const revenueNeeded = reserveInfeasible ? null : (p.takeHomeGoal || 0) / (1 - t) + overhead;
   const valid = billableMonth > 0 && !reserveInfeasible;
   const minHourly = valid ? ceilCents(revenueNeeded / billableMonth) : null;
   const projectHours = p.projectHours || 0;
@@ -38,7 +38,7 @@ export function computePricing(p) {
     reserveInfeasible,
     billableHoursMonth: roundCents(billableMonth),
     totalHoursMonth: roundCents(totalMonth),
-    revenueNeeded: roundCents(revenueNeeded),
+    revenueNeeded: revenueNeeded === null ? null : roundCents(revenueNeeded),
     minHourly,
     minProjectQuote,
     currentTakeHome: roundCents(currentTakeHome),

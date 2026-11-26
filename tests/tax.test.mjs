@@ -130,6 +130,18 @@ test('Additional Medicare Tax applies to W-2 Medicare wages even with no SE inco
   assert.equal(at199999.addlMedicare, 0);
 });
 
+test('Additional Medicare ignores SE earnings below the 400 dollar Schedule SE cutoff', () => {
+  const below = computeTax({ grossReceipts: 400, w2Wages: 200000, filingStatus: 'single', qbi: false });
+  assert.equal(below.netEarningsSE, 369.4);
+  assert.equal(below.owesSE, false);
+  assert.equal(below.seTax, 0);
+  assert.equal(below.addlMedicare, 0);
+  const above = computeTax({ grossReceipts: 500, w2Wages: 200000, filingStatus: 'single', qbi: false });
+  assert.equal(above.netEarningsSE, 461.75);
+  assert.equal(above.owesSE, true);
+  assert.equal(above.addlMedicare, 4.16);
+});
+
 test('solo proprietor QBI phases out to zero by the top of the 2026 single range', () => {
   const r = computeTax({ grossReceipts: 400000, expenses: 0, filingStatus: 'single', qbi: true });
   assert.ok(r.taxableBeforeQbi >= 276750, `taxable income before QBI ${r.taxableBeforeQbi}`);

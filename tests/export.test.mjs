@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { neutralizeCell, csvCell, toCsv, exportScenario, importScenario } from '../js/export.mjs';
+import { neutralizeCell, csvCell, toCsv, exportScenario, importScenario, buildCsvRows } from '../js/export.mjs';
 import { defaultState } from '../js/state.mjs';
 import { PRESET_IDS } from '../js/presets.mjs';
+import { compute } from '../js/model.mjs';
+import { t } from '../js/i18n.mjs';
 
 test('CSV neutralizes formula triggers, including after whitespace and invisible characters', () => {
   const dangerous = [
@@ -28,6 +30,67 @@ test('CSV cells: numbers typed by the exporter stay numeric, user text "-120" is
 test('toCsv writes a BOM, CRLF rows and quoted text', () => {
   const out = toCsv([['a', 1], ['=x', -2]]);
   assert.equal(out, '\uFEFF"a",1\r\n"\'=x",-2\r\n');
+});
+
+const zeroRows = (s) => {
+  s.streams = s.streams.map((r) => r.map(() => 0));
+  s.expenses = s.expenses.map((r) => r.map(() => 0));
+};
+const csvRow = (rows, label) => rows.find((r) => r[0] === label);
+
+test('CSV rows separate zero Schedule SE tax from 450 dollars of Additional Medicare Tax', () => {
+  const s = defaultState('webdesign', 'en');
+  zeroRows(s);
+  s.filingStatus = 'single';
+  s.qbi = false;
+  s.w2Wages = 250000;
+  const results = compute(s);
+  assert.equal(results.tax.netProfit, 0);
+  assert.equal(results.tax.seTax, 0);
+  assert.equal(results.tax.addlMedicare, 450);
+  const rows = buildCsvRows(s, results);
+  assert.deepEqual(csvRow(rows, t('en', 'tax.line.se')), [t('en', 'tax.line.se'), 0]);
+  assert.deepEqual(csvRow(rows, t('en', 'tax.line.addl')), [t('en', 'tax.line.addl'), 450]);
+});
+
+test('CSV runway matches the screen cash-out wording instead of saying covered', () => {
+  const s = defaultState('webdesign', 'en');
+  zeroRows(s);
+  s.streams[0][0] = 200;
+  s.streams[0][2] = 4000;
+  s.streams[1][1] = 3000;
+  s.expenses[0][0] = 1000;
+  s.startingBuffer = 100;
+  s.setAsideMode = 'manual';
+  s.setAsidePct = 0;
+  s.drawMode = 'fixed';
+  s.fixedDraw = 0;
+  s.stressStart = 0;
+  s.stressMode = 'top';
+  s.bufferMonths = 0;
+  s.reinvestPct = 0;
+  const results = compute(s);
+  assert.equal(results.cf.stress.buffers[0], -900);
+  assert.equal(results.cf.stress.cashOut, true);
+  assert.equal(results.cf.stress.runwayMonths, Infinity);
+  const rows = buildCsvRows(s, results);
+  assert.deepEqual(csvRow(rows, t('en', 'st.runway')), [t('en', 'st.runway'), t('en', 'st.cashOut')]);
+  assert.deepEqual(csvRow(rows, t('en', 'print.status')), [t('en', 'print.status'), t('en', 'st.status.act')]);
+  assert.notEqual(csvRow(rows, t('en', 'st.runway'))[1], t('en', 'st.covered'));
+});
+
+test('CSV pricing rows write n/a for an infeasible 100 percent reserve rate', () => {
+  const s = defaultState('webdesign', 'en');
+  s.setAsideMode = 'manual';
+  s.setAsidePct = 100;
+  const results = compute(s);
+  assert.equal(s.takeHomeGoal, 600);
+  assert.equal(results.pricing.revenueNeeded, null);
+  const rows = buildCsvRows(s, results);
+  for (const key of ['pr.minHourly', 'pr.minProject', 'pr.revenue']) {
+    assert.deepEqual(csvRow(rows, t('en', key)), [t('en', key), t('en', 'pj.na')]);
+    assert.notEqual(csvRow(rows, t('en', key))[1], 0);
+  }
 });
 
 test('JSON scenario round-trips for every preset', () => {

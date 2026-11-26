@@ -104,9 +104,10 @@ export function marginalRatePct(taxableCents, rules = RULES_2026) {
 export function selfEmploymentTax(netProfitCents, w2MedicareWagesCents = 0, rules = RULES_2026) {
   const netEarnings = netProfitCents > 0 ? mulDivHalfUp(netProfitCents, rules.seFactor.num, rules.seFactor.den) : 0;
   const owes = netEarnings >= rules.seThresholdCents;
-  // Form 8959 applies the 0.9% rate to W-2 Medicare wages plus net SE earnings over the
-  // threshold. It applies even when net SE earnings are zero or too low for Schedule SE tax.
-  const addlBase = Math.max(0, Math.max(0, w2MedicareWagesCents) + netEarnings - rules.addlMedicareThresholdCents);
+  // Form 8959 Part II counts net SE earnings only when they reach the Schedule SE $400 cutoff.
+  // W-2 Medicare wages count on their own even when the business stays below that cutoff.
+  const countedSeEarnings = owes ? netEarnings : 0;
+  const addlBase = Math.max(0, Math.max(0, w2MedicareWagesCents) + countedSeEarnings - rules.addlMedicareThresholdCents);
   const addlMedicare = mulDivHalfUp(addlBase, rules.addlMedicarePerMille, 1000);
   if (!owes) {
     return { netEarnings, owes: false, ssBase: 0, ssTax: 0, medicareTax: 0, seTax: 0, deductibleHalf: 0, addlMedicare };

@@ -338,6 +338,8 @@ async function main() {
     };
     const text = (sel) => cdp.eval(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
     const attr = (sel, a) => cdp.eval(`document.querySelector(${JSON.stringify(sel)})?.getAttribute(${JSON.stringify(a)}) ?? null`);
+    const taxRow = (label) => cdp.eval(`(() => { const row = [...document.querySelectorAll('#tax-table tr')].find((r) => r.querySelector('th')?.textContent === ${JSON.stringify(label)}); return row ? row.textContent : ''; })()`);
+    const factsMap = (selector) => cdp.eval(`Object.fromEntries([...document.querySelectorAll(${JSON.stringify(selector)} + ' dt')].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent || '']))`);
     const tab = async (id) => { await click(`#tab-${id}`, `tab ${id}`); await sleep(100); };
     const svgCheck = async (label, selector, minCharts) => {
       const list = await cdp.eval(svgProbe(selector));
@@ -469,9 +471,19 @@ async function main() {
       }
       return null;
     };
-    let before = new Set(fs.readdirSync(downloadDir));
-    await click('#dl-csv', 'CSV download');
-    const csvPath = await waitFile('.csv', before);
+    let seenCsv = 0;
+    const downloadCsv = async (label) => {
+      await tab('data');
+      // Chrome overwrites a same-named download in CDP mode. Retire earlier audit CSVs inside
+      // the throwaway download folder so every click has to produce a fresh file.
+      for (const x of fs.readdirSync(downloadDir).filter((f) => f.endsWith('.csv'))) {
+        fs.renameSync(path.join(downloadDir, x), path.join(downloadDir, `seen-${seenCsv++}.csv.seen`));
+      }
+      const prior = new Set(fs.readdirSync(downloadDir));
+      await click('#dl-csv', label);
+      return waitFile('.csv', prior);
+    };
+    const csvPath = await downloadCsv('CSV download');
     check('CSV downloads', Boolean(csvPath));
     if (csvPath) {
       const csv = fs.readFileSync(csvPath, 'utf8');
@@ -480,9 +492,9 @@ async function main() {
       check('CSV writes numbers plain, never exponents', !/(^|,)-?\d+(\.\d+)?e[-+]?\d/m.test(csv) && /,0\.01(,|\r)/.test(csv));
       check('CSV is in Spanish when the page is', csv.includes(t('es', 'disclaimer')));
     }
-    before = new Set(fs.readdirSync(downloadDir));
+    const beforeJson = new Set(fs.readdirSync(downloadDir));
     await click('#dl-json', 'JSON download');
-    const jsonPath = await waitFile('.json', before);
+    const jsonPath = await waitFile('.json', beforeJson);
     check('scenario JSON downloads and parses', Boolean(jsonPath) && JSON.parse(fs.readFileSync(jsonPath, 'utf8')).scenario.stateRatePct === 0.0001);
 
     // ---------- 6. JSON import: hostile then valid ----------
@@ -533,6 +545,25 @@ async function main() {
     const taxPanelText = await text('#panel-taxes');
     check('W-2 note discloses the Box 1, Box 3 and Box 5 simplification', taxPanelText.includes('Box 1') && taxPanelText.includes('Box 3') && taxPanelText.includes('Box 5'));
 
+    const seCutoffState = defaultState('webdesign', 'en');
+    zeroRows(seCutoffState);
+    seCutoffState.filingStatus = 'single';
+    seCutoffState.qbi = false;
+    seCutoffState.w2Wages = 200000;
+    seCutoffState.streams[0][0] = 400;
+    await load(serializeHash(seCutoffState));
+    const cutoffZeroRow = await taxRow(t('en', 'tax.line.addl'));
+    check('200000 W-2 wages plus 400 profit shows zero Additional Medicare below the SE cutoff', cutoffZeroRow.includes(money('en', 0, 2)) && !cutoffZeroRow.includes(money('en', 3.32, 2)), cutoffZeroRow);
+    seCutoffState.streams[0][0] = 500;
+    await load(serializeHash(seCutoffState));
+    const cutoffAddlRow = await taxRow(t('en', 'tax.line.addl'));
+    check('200000 W-2 wages plus 500 profit shows 4.16 Additional Medicare', cutoffAddlRow.includes(money('en', 4.16, 2)), cutoffAddlRow);
+
+    await load(serializeHash(medState));
+    const medCsvPath = await downloadCsv('CSV download for 250000 W-2 tax separation');
+    const medCsv = medCsvPath ? fs.readFileSync(medCsvPath, 'utf8') : '';
+    check('250000 W-2 CSV separates zero Schedule SE tax from 450 Additional Medicare', medCsv.includes(`"${t('en', 'tax.line.se')}",0\r\n`) && medCsv.includes(`"${t('en', 'tax.line.addl')}",450\r\n`) && !medCsv.includes(`"${t('en', 'tax.line.se')}",450\r\n`), medCsvPath || 'no CSV download');
+
     const qbiState = defaultState('webdesign', 'en');
     zeroRows(qbiState);
     qbiState.streams[0][0] = 400000;
@@ -545,7 +576,9 @@ async function main() {
     // ---------- 6c. cash-out and pricing edge cases in the page ----------
     const cfState = defaultState('webdesign', 'en');
     zeroRows(cfState);
-    cfState.streams[0][2] = 3000;
+    cfState.streams[0][0] = 200;
+    cfState.streams[0][2] = 4000;
+    cfState.streams[1][1] = 3000;
     cfState.expenses[0][0] = 1000;
     cfState.startingBuffer = 100;
     cfState.setAsideMode = 'manual';
@@ -553,13 +586,19 @@ async function main() {
     cfState.drawMode = 'fixed';
     cfState.fixedDraw = 0;
     cfState.stressStart = 0;
-    cfState.stressMode = 'zero';
+    cfState.stressMode = 'top';
     cfState.bufferMonths = 0;
     cfState.reinvestPct = 0;
     await load(serializeHash(cfState));
     await tab('stress');
     check('negative cumulative cash in the pause is a Shortfall / Cash-Out, never Watch', (await text('#kpi-runway-v')) === t('en', 'st.cashOut') && (await text('#st-runway')) === t('en', 'st.cashOut') && (await text('#st-status')) === t('en', 'st.status.act'), `${await text('#kpi-runway-v')} / ${await text('#st-status')}`);
     check('cash-out month and action explain that later receipts cannot pay earlier bills', (await text('#st-facts')).includes(t('en', 'monthLong.0')) && (await text('#st-actions')).includes('later receipts'));
+    const cashCsvPath = await downloadCsv('CSV download for cash-out parity');
+    const cashCsv = cashCsvPath ? fs.readFileSync(cashCsvPath, 'utf8') : '';
+    const cashRunwayRow = `"${t('en', 'st.runway')}","${t('en', 'st.cashOut')}"\r\n`;
+    const cashStatusRow = `"${t('en', 'print.status')}","${t('en', 'st.status.act')}"\r\n`;
+    const coveredRunwayRow = `"${t('en', 'st.runway')}","${t('en', 'st.covered')}"\r\n`;
+    check('cash-out CSV runway and status match the screen, never Covered', cashCsv.includes(cashRunwayRow) && cashCsv.includes(cashStatusRow) && !cashCsv.includes(coveredRunwayRow), cashCsvPath || 'no CSV download');
 
     const lossState = defaultState('webdesign', 'en');
     lossState.setAsideMode = 'manual';
@@ -576,6 +615,14 @@ async function main() {
     await load(serializeHash(reserveState));
     await tab('pricing');
     check('100 percent set-aside is infeasible in the pricing UI instead of clamped', (await text('#pr-min')) === t('en', 'pj.na') && (await text('#pr-warn')).includes(t('en', 'pr.invalidReserve')), `${await text('#pr-min')} / ${await text('#pr-warn')}`);
+    const reserveFacts = await factsMap('#pr-facts');
+    check('100 percent reserve rate makes the 600 monthly revenue target n/a in the UI, never 0.00', reserveFacts[t('en', 'pr.revenue')] === t('en', 'pj.na') && reserveFacts[t('en', 'pr.revenue')] !== money('en', 0, 2), JSON.stringify(reserveFacts));
+    const reservePrintFacts = await factsMap('#print-sheet');
+    const pricingPrintKeys = ['pr.minHourly', 'pr.minProject', 'pr.revenue'];
+    check('100 percent reserve rate pricing rows are n/a in the print sheet', pricingPrintKeys.every((k) => reservePrintFacts[t('en', k)] === t('en', 'pj.na')), JSON.stringify(pricingPrintKeys.map((k) => reservePrintFacts[t('en', k)])));
+    const reserveCsvPath = await downloadCsv('CSV download for 100 percent reserve pricing');
+    const reserveCsv = reserveCsvPath ? fs.readFileSync(reserveCsvPath, 'utf8') : '';
+    check('100 percent reserve rate pricing rows are n/a in CSV, never zero', pricingPrintKeys.every((k) => reserveCsv.includes(`"${t('en', k)}","${t('en', 'pj.na')}"\r\n`)) && !pricingPrintKeys.some((k) => reserveCsv.includes(`"${t('en', k)}",0\r\n`)), reserveCsvPath || 'no CSV download');
 
     // ---------- 7. invalid link values fall back with a notice ----------
     await load(hashFor('webdesign', 'en').replace(/&sr=[^&]*/, '&sr=1e-7').replace(/&tg=[^&]*/, '&tg=%E0%A4%A') + '&__proto__=x');

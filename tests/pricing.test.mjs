@@ -71,3 +71,11 @@ test('a 100 percent tax set-aside is infeasible instead of silently clamped', ()
   assert.equal(over.reserveInfeasible, true);
   assert.equal(over.valid, false);
 });
+
+test('a 100 percent reserve rate makes the 600 dollar monthly revenue target infeasible', () => {
+  const r = computePricing({ ...PRICING_GOLDEN.input, takeHomeGoal: 600, taxSetAsidePct: 100 });
+  assert.equal(r.revenueNeeded, null);
+  assert.equal(r.minHourly, null);
+  assert.equal(r.minProjectQuote, null);
+  assert.notEqual(r.revenueNeeded, 0);
+});
