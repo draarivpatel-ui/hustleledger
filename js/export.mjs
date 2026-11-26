@@ -1,0 +1,171 @@
+// CSV export with spreadsheet formula-injection defense, and JSON scenario export/import with
+// prototype-pollution and schema validation. Pure functions; the page does the downloading.
+
+import { FIELDS, FIELD_BY_KEY, parseField, plainDecimal, cleanName, defaultState, CELL_SPEC, PROJECT_SPECS, parseDecimal, MAX_PROJECTS, SCHEMA_VERSION } from './state.mjs';
+import { getPreset } from './presets.mjs';
+
+// Leading characters a spreadsheet may skip before it decides a cell is a formula:
+// whitespace, C0 and C1 controls, and invisible format characters (zero-width, bidi marks,
+// word joiner, BOM, variation selectors, Hangul fillers).
+const LEADING_INVISIBLE = /^[\s\u0000-\u001F\u007F-\u009F\u00A0\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB]+/;
+// Formula triggers, including full-width and small-form look-alikes and the minus sign.
+const TRIGGER = /^[=+\-@\uFF1D\uFF0B\uFF0D\uFF20\uFE62\uFE63\uFE66\u2212]/;
+
+/** Prefix ' to any text a spreadsheet could read as a formula. */
+export function neutralizeCell(text) {
+  const s = String(text);
+  if (/^[\t\r\n]/.test(s)) return `'${s}`;
+  const probe = s.replace(LEADING_INVISIBLE, '');
+  if (TRIGGER.test(probe)) return `'${s}`;
+  return s;
+}
+
+/** One CSV cell. Numbers are typed by the exporter and written plain; all text is neutralized and quoted. */
+export function csvCell(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return '';
+    return plainDecimal(value, 4);
+  }
+  if (typeof value === 'boolean') return value ? '"TRUE"' : '"FALSE"';
+  const safe = neutralizeCell(value);
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+/** RFC 4180 CSV with CRLF line endings and a UTF-8 BOM so spreadsheet apps read accents. */
+export function toCsv(rows) {
+  return `\uFEFF${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}
+
+// ---------- JSON scenario ----------
+
+export const APP_ID = 'HustleLedger';
+const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
+export const MAX_JSON_BYTES = 262144;
+
+export function exportScenario(state) {
+  const scenario = {};
+  for (const f of FIELDS) scenario[f.key] = state[f.key];
+  scenario.streams = state.streams.map((r) => r.slice());
+  scenario.expenses = state.expenses.map((r) => r.slice());
+  scenario.projects = state.projects.map((p) => ({ name: p.name, fee: p.fee, estHours: p.estHours, actualHours: p.actualHours }));
+  return JSON.stringify({ app: APP_ID, schema: SCHEMA_VERSION, taxYear: 2026, scenario }, null, 2);
+}
+
+const isPlainObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
+
+/** Walk parsed JSON and report any forbidden key or excessive nesting. */
+function findForbidden(node, path, depth) {
+  if (depth > 6) return { path, code: 'tooDeep' };
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i += 1) {
+      const r = findForbidden(node[i], `${path}[${i}]`, depth + 1);
+      if (r) return r;
+    }
+    return null;
+  }
+  if (node !== null && typeof node === 'object') {
+    for (const k of Object.keys(node)) {
+      if (FORBIDDEN.has(k)) return { path: `${path}.${k}`, code: 'forbiddenKey' };
+      const r = findForbidden(node[k], `${path}.${k}`, depth + 1);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+
+/** A JSON value as decimal text for the shared strict parser; numbers keep their shortest form. */
+function asDecimalText(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : 'x';
+  if (typeof v === 'string') return v;
+  return null;
+}
+
+function parseRowValues(arr, path, errors) {
+  if (!Array.isArray(arr) || arr.length !== 12) {
+    errors.push({ path, code: 'shape' });
+    return null;
+  }
+  const out = [];
+  arr.forEach((v, m) => {
+    const text = asDecimalText(v);
+    const r = text === null ? { ok: false, code: 'type' } : parseDecimal(text, CELL_SPEC);
+    if (r.ok) out.push(r.value);
+    else errors.push({ path: `${path}[${m}]`, code: r.code });
+  });
+  return out.length === 12 ? out : null;
+}
+
+/**
+ * Validate an imported scenario. Returns { ok: true, state } with a freshly built object, or
+ * { ok: false, errors: [{ path, code }] }. Never assigns an untrusted key onto anything.
+ */
+export function importScenario(text) {
+  if (typeof text !== 'string') return { ok: false, errors: [{ path: '$', code: 'type' }] };
+  if (text.length > MAX_JSON_BYTES) return { ok: false, errors: [{ path: '$', code: 'tooLarge' }] };
+  let data;
+  try { data = JSON.parse(text); } catch { return { ok: false, errors: [{ path: '$', code: 'notJson' }] }; }
+  const bad = findForbidden(data, '$', 0);
+  if (bad) return { ok: false, errors: [bad] };
+  if (!isPlainObject(data)) return { ok: false, errors: [{ path: '$', code: 'shape' }] };
+  const errors = [];
+  for (const k of Object.keys(data)) if (!['app', 'schema', 'taxYear', 'scenario'].includes(k)) errors.push({ path: `$.${k}`, code: 'unknownKey' });
+  if (data.app !== APP_ID || data.schema !== SCHEMA_VERSION || data.taxYear !== 2026) errors.push({ path: '$', code: 'wrongVersion' });
+  const sc = data.scenario;
+  if (!isPlainObject(sc)) {
+    errors.push({ path: '$.scenario', code: 'shape' });
+    return { ok: false, errors };
+  }
+  const allowed = new Set([...FIELDS.map((f) => f.key), 'streams', 'expenses', 'projects']);
+  for (const k of Object.keys(sc)) if (!allowed.has(k)) errors.push({ path: `$.scenario.${k}`, code: 'unknownKey' });
+
+  const presetCheck = parseField(FIELD_BY_KEY.preset, typeof sc.preset === 'string' ? sc.preset : '');
+  if (!presetCheck.ok) {
+    errors.push({ path: '$.scenario.preset', code: 'format' });
+    return { ok: false, errors };
+  }
+  const state = defaultState(presetCheck.value);
+  for (const f of FIELDS) {
+    const v = sc[f.key];
+    const path = `$.scenario.${f.key}`;
+    if (v === undefined) { errors.push({ path, code: 'missing' }); continue; }
+    let r;
+    if (f.kind === 'bool') r = typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, code: 'type' };
+    else if (f.kind === 'enum') r = typeof v === 'string' ? parseField(f, v) : { ok: false, code: 'type' };
+    else {
+      const t = asDecimalText(v);
+      r = t === null ? { ok: false, code: 'type' } : parseField(f, t);
+    }
+    if (r.ok) state[f.key] = r.value;
+    else errors.push({ path, code: r.code });
+  }
+  const preset = getPreset(state.preset);
+  for (const [key, rows] of [['streams', preset.streams], ['expenses', preset.expenses]]) {
+    const arr = sc[key];
+    if (!Array.isArray(arr) || arr.length !== rows.length) { errors.push({ path: `$.scenario.${key}`, code: 'shape' }); continue; }
+    arr.forEach((row, i) => {
+      const parsed = parseRowValues(row, `$.scenario.${key}[${i}]`, errors);
+      if (parsed) state[key][i] = parsed;
+    });
+  }
+  const pj = sc.projects;
+  if (!Array.isArray(pj) || pj.length > MAX_PROJECTS) errors.push({ path: '$.scenario.projects', code: 'shape' });
+  else {
+    state.projects = [];
+    pj.forEach((p, i) => {
+      const path = `$.scenario.projects[${i}]`;
+      if (!isPlainObject(p) || Object.keys(p).some((k) => !['name', 'fee', 'estHours', 'actualHours'].includes(k))) { errors.push({ path, code: 'shape' }); return; }
+      const name = typeof p.name === 'string' ? cleanName(p.name) : '';
+      if (!name) { errors.push({ path: `${path}.name`, code: 'empty' }); return; }
+      const item = { name };
+      for (const k of ['fee', 'estHours', 'actualHours']) {
+        const t = asDecimalText(p[k]);
+        const r = t === null ? { ok: false, code: 'type' } : parseDecimal(t, PROJECT_SPECS[k]);
+        if (r.ok) item[k] = r.value;
+        else errors.push({ path: `${path}.${k}`, code: r.code });
+      }
+      if (Object.keys(item).length === 4) state.projects.push(item);
+    });
+  }
+  return errors.length ? { ok: false, errors } : { ok: true, state };
+}
