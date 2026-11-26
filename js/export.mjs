@@ -1,7 +1,7 @@
 // CSV export with spreadsheet formula-injection defense, and JSON scenario export/import with
 // prototype-pollution and schema validation. Pure functions; the page does the downloading.
 
-import { FIELDS, FIELD_BY_KEY, parseField, plainDecimal, cleanName, defaultState, CELL_SPEC, PROJECT_SPECS, parseDecimal, MAX_PROJECTS, SCHEMA_VERSION } from './state.mjs';
+import { FIELDS, FIELD_BY_KEY, parseField, plainDecimal, cleanName, defaultState, CELL_SPEC, PROJECT_SPECS, parseDecimal, MAX_PROJECTS, SCHEMA_VERSION, SAMPLE_KEY_RE, inferSampleKeys, localizeSampleProjects } from './state.mjs';
 import { getPreset } from './presets.mjs';
 
 // Leading characters a spreadsheet may skip before it decides a cell is a formula:
@@ -49,7 +49,12 @@ export function exportScenario(state) {
   for (const f of FIELDS) scenario[f.key] = state[f.key];
   scenario.streams = state.streams.map((r) => r.slice());
   scenario.expenses = state.expenses.map((r) => r.slice());
-  scenario.projects = state.projects.map((p) => ({ name: p.name, fee: p.fee, estHours: p.estHours, actualHours: p.actualHours }));
+  scenario.projects = state.projects.map((p) => {
+    const out = { name: p.name, fee: p.fee, estHours: p.estHours, actualHours: p.actualHours };
+    if (p.sampleKey) out.sampleKey = p.sampleKey;
+    return out;
+  });
+  scenario.isSyntheticSample = state.isSyntheticSample !== false;
   return JSON.stringify({ app: APP_ID, schema: SCHEMA_VERSION, taxYear: 2026, scenario }, null, 2);
 }
 
@@ -117,7 +122,7 @@ export function importScenario(text) {
     errors.push({ path: '$.scenario', code: 'shape' });
     return { ok: false, errors };
   }
-  const allowed = new Set([...FIELDS.map((f) => f.key), 'streams', 'expenses', 'projects']);
+  const allowed = new Set([...FIELDS.map((f) => f.key), 'streams', 'expenses', 'projects', 'isSyntheticSample']);
   for (const k of Object.keys(sc)) if (!allowed.has(k)) errors.push({ path: `$.scenario.${k}`, code: 'unknownKey' });
 
   const presetCheck = parseField(FIELD_BY_KEY.preset, typeof sc.preset === 'string' ? sc.preset : '');
@@ -129,7 +134,11 @@ export function importScenario(text) {
   for (const f of FIELDS) {
     const v = sc[f.key];
     const path = `$.scenario.${f.key}`;
-    if (v === undefined) { errors.push({ path, code: 'missing' }); continue; }
+    if (v === undefined) {
+      // priorAgiOver150k was added after the first v1 files, so absence means false.
+      if (f.key !== 'priorAgiOver150k') errors.push({ path, code: 'missing' });
+      continue;
+    }
     let r;
     if (f.kind === 'bool') r = typeof v === 'boolean' ? { ok: true, value: v } : { ok: false, code: 'type' };
     else if (f.kind === 'enum') r = typeof v === 'string' ? parseField(f, v) : { ok: false, code: 'type' };
@@ -140,6 +149,7 @@ export function importScenario(text) {
     if (r.ok) state[f.key] = r.value;
     else errors.push({ path, code: r.code });
   }
+  if (sc.isSyntheticSample !== undefined && typeof sc.isSyntheticSample !== 'boolean') errors.push({ path: '$.scenario.isSyntheticSample', code: 'type' });
   const preset = getPreset(state.preset);
   for (const [key, rows] of [['streams', preset.streams], ['expenses', preset.expenses]]) {
     const arr = sc[key];
@@ -155,18 +165,33 @@ export function importScenario(text) {
     state.projects = [];
     pj.forEach((p, i) => {
       const path = `$.scenario.projects[${i}]`;
-      if (!isPlainObject(p) || Object.keys(p).some((k) => !['name', 'fee', 'estHours', 'actualHours'].includes(k))) { errors.push({ path, code: 'shape' }); return; }
+      if (!isPlainObject(p) || Object.keys(p).some((k) => !['name', 'fee', 'estHours', 'actualHours', 'sampleKey'].includes(k))) { errors.push({ path, code: 'shape' }); return; }
       const name = typeof p.name === 'string' ? cleanName(p.name) : '';
       if (!name) { errors.push({ path: `${path}.name`, code: 'empty' }); return; }
+      let bad = false;
       const item = { name };
       for (const k of ['fee', 'estHours', 'actualHours']) {
         const t = asDecimalText(p[k]);
         const r = t === null ? { ok: false, code: 'type' } : parseDecimal(t, PROJECT_SPECS[k]);
         if (r.ok) item[k] = r.value;
-        else errors.push({ path: `${path}.${k}`, code: r.code });
+        else {
+          bad = true;
+          errors.push({ path: `${path}.${k}`, code: r.code });
+        }
       }
-      if (Object.keys(item).length === 4) state.projects.push(item);
+      if (p.sampleKey !== undefined) {
+        if (typeof p.sampleKey === 'string' && SAMPLE_KEY_RE.test(p.sampleKey)) item.sampleKey = p.sampleKey;
+        else {
+          bad = true;
+          errors.push({ path: `${path}.sampleKey`, code: typeof p.sampleKey === 'string' ? 'format' : 'type' });
+        }
+      }
+      if (!bad) state.projects.push(item);
     });
   }
+  inferSampleKeys(state.preset, state.projects);
+  localizeSampleProjects(state, state.lang);
+  // Importing is user data even when the file happens to contain the sample values.
+  state.isSyntheticSample = false;
   return errors.length ? { ok: false, errors } : { ok: true, state };
 }

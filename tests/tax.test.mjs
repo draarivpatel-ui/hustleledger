@@ -118,3 +118,57 @@ test('business tax isolates the tax the side hustle adds on top of a W-2 job', (
   assert.equal(withJob.businessTax, Math.round((withJob.federalTotal - jobOnly.federalTotal) * 100) / 100);
   assert.ok(withJob.setAsideOfProfitPct > 14, 'income tax now applies on top of SE tax');
 });
+
+
+test('Additional Medicare Tax applies to W-2 Medicare wages even with no SE income', () => {
+  const r = computeTax({ grossReceipts: 0, w2Wages: 250000, filingStatus: 'single', qbi: false });
+  assert.equal(r.netEarningsSE, 0);
+  assert.equal(r.seTax, 0);
+  assert.equal(r.addlMedicare, 450);
+  assert.equal(r.federalTotal, r.incomeTax + 450);
+  const at199999 = computeTax({ grossReceipts: 0, w2Wages: 199999.99, filingStatus: 'single', qbi: false });
+  assert.equal(at199999.addlMedicare, 0);
+});
+
+test('solo proprietor QBI phases out to zero by the top of the 2026 single range', () => {
+  const r = computeTax({ grossReceipts: 400000, expenses: 0, filingStatus: 'single', qbi: true });
+  assert.ok(r.taxableBeforeQbi >= 276750, `taxable income before QBI ${r.taxableBeforeQbi}`);
+  assert.equal(r.qbiDeduction, 0);
+  assert.equal(r.taxableIncome, r.taxableBeforeQbi);
+  const low = computeTax({ grossReceipts: 20000, expenses: 2000, filingStatus: 'single', qbi: true });
+  assert.ok(low.qbiDeduction > 0);
+});
+
+test('the prior-year safe harbor uses 110 percent only when prior AGI was over 150000', () => {
+  const base = { grossReceipts: 50000, expenses: 0, filingStatus: 'single', qbi: false, priorYearTax: 5000 };
+  const regular = computeTax({ ...base, priorAgiOver150k: false });
+  const high = computeTax({ ...base, priorAgiOver150k: true });
+  assert.equal(regular.priorYearSafeHarborPct, 100);
+  assert.equal(regular.requiredAnnualPayment, 5000);
+  assert.equal(high.priorYearSafeHarborPct, 110);
+  assert.equal(high.requiredAnnualPayment, 5500);
+  assert.ok(high.requiredAnnualPayment > regular.requiredAnnualPayment);
+});
+
+test('Form 1040-ES balance is federal net of withholding while reserve adds state separately', () => {
+  const r = computeTax({ grossReceipts: 30000, expenses: 2000, w2Wages: 10000, w2Withholding: 5000, filingStatus: 'single', stateRatePct: 5, qbi: false, priorYearTax: null });
+  assert.equal(r.balanceDue, Math.round((r.federalTotal - r.withholding) * 100) / 100);
+  const reserveSum = Math.round(r.quarters.reduce((a, q) => a + q.reserve, 0) * 100) / 100;
+  const expectedReserve = Math.round((Math.max(0, r.balanceDue) + r.businessState) * 100) / 100;
+  assert.equal(reserveSum, expectedReserve);
+  assert.notEqual(reserveSum, Math.max(0, r.balanceDue), 'reserve is more than the IRS federal balance when state tax applies');
+});
+
+
+test('solo proprietor QBI is reduced linearly at the midpoint of the phase-in range', () => {
+  // Profit 1,000 gives NE 923.50. With W-2 wages already above the OASDI cap, SE tax is only
+  // Medicare 923.50 x 2.9% = 26.78 and half is 13.39. Wages 254,363.39 make taxable income
+  // before QBI exactly 239,250, the midpoint of 201,750 to 276,750. QBI base is 986.61,
+  // 20% is 197.32, and half is reduced away, leaving 98.66.
+  const r = computeTax({ grossReceipts: 1000, expenses: 0, w2Wages: 254363.39, filingStatus: 'single', qbi: true });
+  assert.equal(r.netEarningsSE, 923.5);
+  assert.equal(r.seTax, 26.78);
+  assert.equal(r.deductibleHalfSE, 13.39);
+  assert.equal(r.taxableBeforeQbi, 239250);
+  assert.equal(r.qbiDeduction, 98.66);
+});

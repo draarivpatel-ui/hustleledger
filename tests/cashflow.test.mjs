@@ -93,3 +93,19 @@ for (const p of PRESETS) {
 test('maxSafeDraw never goes negative when the plan starts with losses', () => {
   assert.equal(maxSafeDraw([-50000, ...Array(11).fill(1000)], 0), 0);
 });
+
+
+test('60-day pause flags a negative cumulative month as cash-out even when later receipts recover', () => {
+  const monthly = [0, 0, 3000, ...Array(9).fill(0)];
+  const expenses = [1000, ...Array(11).fill(0)];
+  const r = runCashflow(
+    { streams: [{ monthly }], expenses: [{ monthly: expenses }] },
+    { setAsidePct: 0, startingBuffer: 100, bufferMonths: 0, reinvestPct: 0, drawMode: 'fixed', fixedDraw: 0, stressStart: 0, stressMode: 'zero' }
+  );
+  assert.equal(r.stress.buffers[0], -900);
+  assert.equal(r.stress.cashOut, true);
+  assert.equal(r.stress.cashOutMonth, 0);
+  assert.deepEqual(r.stress.cashOutMonths, [0, 1]);
+  assert.equal(r.stress.status, 'act');
+  assert.notEqual(r.stress.status, 'watch');
+});

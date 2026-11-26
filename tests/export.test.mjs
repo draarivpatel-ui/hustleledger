@@ -35,7 +35,7 @@ test('JSON scenario round-trips for every preset', () => {
     const s = defaultState(id, 'es');
     const r = importScenario(exportScenario(s));
     assert.equal(r.ok, true, JSON.stringify(r.errors));
-    assert.deepEqual(r.state, s);
+    assert.deepEqual(r.state, { ...s, isSyntheticSample: false });
   }
 });
 
@@ -84,4 +84,26 @@ test('JSON import validates schema, types and ranges', () => {
   assert.equal(importScenario('[]').errors[0].code, 'shape');
   assert.equal(importScenario(' '.repeat(300000)).errors[0].code, 'tooLarge');
   assert.equal(importScenario('[[[[[[[[[1]]]]]]]]]').errors[0].code, 'tooDeep');
+});
+
+
+test('JSON import marks even sample-shaped data as user-entered and keeps stable sample keys', () => {
+  const s = defaultState('webdesign', 'es');
+  const r = importScenario(exportScenario(s));
+  assert.equal(r.ok, true);
+  assert.equal(r.state.isSyntheticSample, false);
+  assert.deepEqual(r.state.projects.map((p) => p.sampleKey), s.projects.map((p) => p.sampleKey));
+  assert.deepEqual(r.state.projects.map((p) => p.name), s.projects.map((p) => p.name));
+});
+
+
+test('JSON files written before priorAgiOver150k and sampleKey still import compatibly', () => {
+  const data = JSON.parse(exportScenario(defaultState('webdesign', 'es')));
+  delete data.scenario.priorAgiOver150k;
+  for (const project of data.scenario.projects) delete project.sampleKey;
+  const r = importScenario(JSON.stringify(data));
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.equal(r.state.priorAgiOver150k, false);
+  assert.deepEqual(r.state.projects.map((p) => p.sampleKey), defaultState('webdesign', 'es').projects.map((p) => p.sampleKey));
+  assert.equal(r.state.isSyntheticSample, false);
 });

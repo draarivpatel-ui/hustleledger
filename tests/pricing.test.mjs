@@ -53,3 +53,21 @@ test('scope creep: quoted versus logged hours gives real rate and creep cost', (
   assert.equal(r.totals.belowMinimumCount, 1);
   assert.equal(r.totals.effectiveRate, 28.05); // 1,150 / 41
 });
+
+
+test('a loss is a loss in full and never becomes a negative tax refund', () => {
+  const r = computePricing({ ...PRICING_GOLDEN.input, currentRate: 0, overheadMonthly: 100, taxSetAsidePct: 60 });
+  assert.equal(r.currentTakeHome, -100);
+  assert.equal(r.effectiveHourly < 0, true);
+});
+
+test('a 100 percent tax set-aside is infeasible instead of silently clamped', () => {
+  const r = computePricing({ ...PRICING_GOLDEN.input, taxSetAsidePct: 100 });
+  assert.equal(r.reserveInfeasible, true);
+  assert.equal(r.valid, false);
+  assert.equal(r.minHourly, null);
+  assert.equal(r.minProjectQuote, null);
+  const over = computePricing({ ...PRICING_GOLDEN.input, taxSetAsidePct: 120 });
+  assert.equal(over.reserveInfeasible, true);
+  assert.equal(over.valid, false);
+});

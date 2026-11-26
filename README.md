@@ -12,13 +12,13 @@ That sentence is pinned to the bottom of every screen in both languages and prin
 
 | Area | What you get |
 | --- | --- |
-| Taxes | A line-by-line 2026 federal estimate (Schedule C profit, Schedule SE, standard deduction, optional QBI deduction, income tax), a state estimate, the tax the side business adds on top of any W-2 job, a per-payment set-aside percentage, and the Form 1040-ES quarterly plan with the `$1,000` threshold and safe-harbor check |
+| Taxes | A line-by-line 2026 federal estimate (Schedule C profit, Schedule SE, Additional Medicare Tax, standard deduction, optional phased QBI deduction, income tax), a state estimate, the tax the side business adds on top of any W-2 job, a per-payment set-aside percentage, and the Form 1040-ES quarterly plan with the `$1,000` threshold and simplified safe-harbor check |
 | Cash flow | An editable 12-month income and expense grid and a three-bucket split. Bucket 1 is the Tax Reserve Vault, bucket 2 the Lean-Month Runway Buffer, bucket 3 Reinvestment and Steady Owner Pay. Plus a month-by-month ledger and an SVG chart |
-| Stress test | A 60-day client pause (lose your biggest income line, or all income, for two months) with runway months, an action threshold, the month the buffer crosses it, unpaid owner pay, and the owner pay that would survive |
+| Stress test | A 60-day client pause (lose your biggest income line, or all income, for two months) with runway months, cash-out detection in any negative cumulative month, an action threshold, unpaid owner pay, and the owner pay that would survive |
 | Pricing | Minimum hourly rate and minimum flat project quote worked backward from a take-home goal, plus a warning when your real pay per hour worked falls below a minimum wage benchmark |
 | Projects | Quoted fee against logged hours for each project, giving the real hourly rate, scope creep hours and percent, and the dollar value of unpaid extra work |
 | Save and share | A URL hash that restores everything on reload, CSV export, and JSON scenario export and import |
-| Print | A one-page US Letter "Quarterly Money and Tax Action Sheet" in English or Spanish |
+| Print | A one-page tagged and accessible US Letter "Quarterly Money and Tax Action Sheet" in English or Spanish, labeled as synthetic sample data or a user-entered/imported scenario as appropriate |
 
 Four completely synthetic sample profiles are included and each is labeled as an illustrative sample profile in the app.
 
@@ -37,24 +37,26 @@ All constants live in `js/tax-engine.mjs` and apply to tax year 2026 only.
 | Net earnings from self-employment | 92.35% of net profit | Schedule SE line 4a |
 | SE tax filing threshold | net earnings of `$400` or more (92.35% of profit, not profit itself) | Schedule SE line 4c |
 | Social Security part of SE tax | 12.4% up to the OASDI wage base of `$184,500`, less W-2 Social Security wages | SSA 2026 contribution and benefit base |
-| Medicare part of SE tax | 2.9% with no cap, plus 0.9% Additional Medicare above `$200,000` single | Schedule SE, Form 8959 |
+| Medicare part of SE tax | 2.9% with no cap, plus 0.9% Additional Medicare Tax on W-2 Medicare wages plus SE net earnings above `$200,000` single | Schedule SE, Form 8959 |
 | SE tax adjustment | 50% of SE tax is deducted from income | Schedule SE line 13 |
 | Standard deduction, single | `$16,100` | Rev. Proc. 2025-32 |
 | Standard deduction, dependent | greater of `$1,350` or earned income plus `$450`, never above `$16,100` | Rev. Proc. 2025-32, Pub 501 |
 | Earned income for a dependent | W-2 wages (Form 1040 line 1z) plus business income (Schedule 1 line 3) minus the deductible half of SE tax (Schedule 1 line 15), never below zero | Form 1040 instructions, dependent standard deduction worksheet, IRC 63(c)(5) |
 | Federal brackets, single | 10% to `$12,400`, 12% to `$50,400`, 22% to `$105,700`, 24% to `$201,775`, 32% to `$256,225`, 35% to `$640,600`, 37% above | Rev. Proc. 2025-32 |
-| QBI deduction (optional, on by default) | 20% of business income after the SE deduction, capped at 20% of taxable income before it | IRC 199A |
-| Estimated tax | needed when you expect to owe `$1,000` or more after withholding and withholding is under the smaller of 90% of 2026 tax or 100% of 2025 tax | Form 1040-ES, Pub 505 |
+| QBI deduction (optional, on by default) | 20% of business income after the SE deduction, capped at 20% of taxable income before it. This solo-proprietor model has zero W-2 employee wages paid by the business and zero UBIA qualified property, so the deduction phases out linearly from `$201,750` to `$276,750` of taxable income before QBI and reaches `$0` at the top | IRC 199A |
+| Estimated tax | needed when you expect to owe `$1,000` or more after withholding and withholding is under the smaller of 90% of 2026 tax or 100% of 2025 tax (110% when the user says 2025 AGI was over `$150,000`). The app presents this only as a simplified safe-harbor estimate, never as a Form 2210 or Schedule AI determination | Form 1040-ES, Pub 505 |
 | 2026 due dates | Apr 15, 2026, Jun 15, 2026, Sep 15, 2026, Jan 15, 2027 (all weekdays, so no weekend shift) | Form 1040-ES |
 | State income tax | 0% for Texas, Florida and Washington, or a flat-rate estimate from 0% to 13.3% of AGI | user choice |
 
 Every amount is held as integer cents and every rate line rounds half away from zero to the cent, the way a paper worksheet is filled in one line at a time. For example, `$9,235.00` of net earnings gives `$1,145.14` of Social Security tax and `$267.815`, which rounds to `$267.82`, of Medicare tax.
 
+The single W-2 input is treated as Box 1 taxable wages, Box 3 Social Security wages and Box 5 Medicare wages. Users with pre-tax 401(k), HSA or section 125 amounts that make those boxes differ should adjust the entry before relying on the estimate. This simplification is disclosed beside the input and is what lets the engine use the same wages for the Social Security wage base and Form 8959.
+
 ## How the math works
 
 **Business tax and the per-payment set-aside.** The engine computes the whole return twice, once with the business and once without it. The difference (federal plus state) is the tax the business adds. Dividing that by gross receipts and rounding up to the next half percent gives the "set aside this much of every payment" habit, so a teen with a W-2 job sees the real marginal cost of the side business, not an average.
 
-**Tax Reserve Vault.** Each month the vault holds the set-aside rate times year-to-date profit, so a loss month releases money back (never more than the vault still holds). The vault pays what it holds at the start of April, June and September, and the December balance is the Jan 15, 2027 payment. Paying each period's own accrual is the idea behind the annualized income installment method (Form 2210 Schedule AI) that seasonal earners can use. The Taxes tab shows these vault payments next to the even penalty-safe installments.
+**Tax Reserve Vault.** Each month the vault holds the set-aside rate times year-to-date profit, so a loss month releases money back (never more than the vault still holds). The vault pays what it holds at the start of April, June and September, and the December balance is the Jan 15, 2027 payment. Paying each period's own accrual is the idea behind the annualized income installment method (Form 2210 Schedule AI) that seasonal earners can use. The Taxes tab labels the reserve and vault columns as total tax savings projections for federal plus state tax, never as IRS payment amounts. The separate Form 1040-ES balance is strictly federal tax minus federal withholding. The vault payments are shown next to simplified federal installments, and the text says they are not a Form 2210 or Schedule AI determination.
 
 **Steady owner pay and the runway buffer.** The automatic owner pay is the largest whole-dollar monthly amount for which the buffer never falls below a floor of one month of average costs.
 
@@ -64,16 +66,16 @@ draw <= (starting cash + after-tax profit through month m - floor) / (m + 1)   f
 
 The buffer target each month is the larger of (buffer months x monthly need) and the floor plus the deficit still ahead in the plan. Only money above that target overflows into reinvestment and an owner bonus, so a busy March never skims away the cash a known lean December will need. Every dollar of profit is accounted for exactly once (tax vault, buffer growth, owner pay, reinvestment), and the tests check this to the cent for every sample profile.
 
-**60-day client pause.** The stress run removes either the biggest income line or all income for two months, keeps the same owner pay and the same (unforeseen) buffer targets, and reports the runway at the moment the pause hits (buffer divided by monthly burn), the action threshold (one month of need), the first month the buffer drops under it, any owner pay that cannot be covered, and the largest owner pay that would survive the pause. The status is Act now when pay runs short or runway is under 2 months, Watch when runway is under 3 months or the buffer crosses the threshold, and Steady otherwise.
+**60-day client pause.** The stress run removes either the biggest income line or all income for two months, keeps the same owner pay and the same (unforeseen) buffer targets, and reports the runway at the moment the pause hits (buffer divided by monthly burn), the action threshold (one month of need), the first month the buffer drops under it, any owner pay that cannot be covered, and the largest owner pay that would survive the pause. It also tracks cumulative cash month by month. If any month-end buffer drops below `$0`, the result is a Shortfall / Cash-Out even if a later month brings enough receipts to end the year positive, because later receipts cannot pay bills that were already due. The status is Act now on any cash-out, when pay runs short or runway is under 2 months, Watch when runway is under 3 months or the buffer crosses the threshold, and Steady otherwise.
 
-**Minimum viable rate.** Tax falls on profit, so take-home is (revenue minus overhead) x (1 minus set-aside). Working backward, revenue needed is goal / (1 minus set-aside) plus overhead, and the minimum hourly rate spreads that over billable hours per month (billable hours per week x (52 minus weeks off) / 12). Unpaid admin and marketing time does not change the minimum rate, but it does lower your real pay per hour worked, which is what the minimum wage benchmark compares. Minimum wage laws protect employees rather than the self-employed, and the app says so.
+**Minimum viable rate.** Tax falls on profit, so take-home is (revenue minus overhead) x (1 minus set-aside). A loss stays a loss in full because the tax reserve is never negative. Working backward, revenue needed is goal / (1 minus set-aside) plus overhead, and the minimum hourly rate spreads that over billable hours per month (billable hours per week x (52 minus weeks off) / 12). A set-aside of 100% or more is infeasible rather than silently clamped. Unpaid admin and marketing time does not change the minimum rate, but it does lower your real pay per hour worked, which is what the minimum wage benchmark compares. Minimum wage laws protect employees rather than the self-employed, and the app says so.
 
 ## Not modeled
 
 - Tax credits, the kiddie tax on large investment income, and AMT.
 - Real state brackets, deductions and credits. The state line is a flat rate on AGI.
 - The IRS Tax Table, which can differ from the rate schedule by a few dollars below `$100,000`.
-- The new `$400` minimum QBI deduction, the 110% prior-year safe harbor above `$150,000` AGI, and home office or vehicle methods.
+- The new `$400` minimum QBI deduction, exact Form 2210 and Schedule AI penalty calculations, and home office or vehicle methods.
 - Lower rates on qualified dividends and capital gains. Interest and dividends are taxed here at ordinary rates.
 
 Leaving out the minimum QBI deduction, credits and the lower dividend rates can only make the estimate higher than the real bill, which is the safe direction for a reserve.
@@ -81,7 +83,7 @@ Leaving out the minimum QBI deduction, credits and the lower dividend rates can 
 ## Input safety
 
 - **One strict parser** (`parseDecimal` in `js/state.mjs`) guards every way a number enters, whether typed into a field, read from the URL hash, or imported from JSON. It accepts only digits with one optional fraction part and rejects empty strings, `NaN`, `Infinity`, `1e7`, `1e-7`, `0x10`, `50abc`, `.5`, `+5`, `1,000`, too many decimals and out-of-range values. Each rejection shows an inline error in English or Spanish while results keep the last valid value. Fields are `type="text"` with `inputmode="decimal"` so the browser never silently swallows bad text.
-- **The URL hash** is written with a plain-decimal serializer that never emits scientific notation (`0.0001` stays `0.0001`) and round-trips exactly. Unknown keys are ignored, and invalid values or broken escapes fall back to the sample value with a visible notice instead of throwing.
+- **The URL hash** is written with a plain-decimal serializer that never emits scientific notation (`0.0001` stays `0.0001`) and round-trips exactly. Project names truncate by Unicode code point, never through a surrogate pair, and lone surrogates are replaced before encoding. Unknown keys are ignored, and invalid values or broken escapes fall back to the sample value with a visible notice instead of throwing.
 - **CSV export** quotes every text cell and prefixes `'` to any text that starts with `=`, `+`, `-` or `@` (including full-width and minus-sign look-alikes), or a tab or carriage return, even after leading spaces, zero-width characters, bidi marks, BOMs or other invisible characters. Numbers are typed by the exporter and written plain.
 - **JSON import** refuses files over 256 KB, nesting deeper than six levels, any `__proto__`, `constructor` or `prototype` key at any depth, unknown fields, missing fields and wrong types, then builds a fresh state object from a whitelist.
 - **The page** has a Content Security Policy with `default-src 'self'` and `connect-src 'none'`. All text goes into the DOM through `textContent`, and `innerHTML` is only used for chart SVG built from escaped strings.
@@ -103,14 +105,14 @@ node tests/browser-audit.mjs
 
 | Suite | Count |
 | --- | --- |
-| Unit tests | 81 |
+| Unit tests | 97 |
 | Unit test files | 11 |
-| Browser audit checks | 262 |
+| Browser audit checks | 299 |
 | Print PDFs checked | 10 (4 profiles x English and Spanish, plus a maximum-range scenario in both), each exactly 1 page |
 
-The unit tests cover hand-worked tax vectors (the `$399` versus `$400` net earnings line, the OASDI cap boundary, dependent versus single deductions, state tax, quarterly thresholds and safe harbors), cash-flow conservation and the vault schedule, pricing and scope creep, the strict parser and plain-decimal hash round trip, CSV injection defense, JSON validation, English and Spanish parity, chart layout and repository hygiene. `tests/readme-count.test.mjs` runs the rest of the suite with the TAP reporter and fails unless this table states the exact count, and the browser audit checks its own count the same way.
+The unit tests cover hand-worked tax vectors (the `$399` versus `$400` net earnings line, the OASDI cap boundary, dependent versus single deductions, state tax, quarterly thresholds and safe harbors), cash-flow conservation, cash-out detection and the vault schedule, pricing losses, infeasible rates and scope creep, safe-harbor, QBI phase-out and Additional Medicare Tax edges, the strict parser and plain-decimal hash round trip, Unicode-safe project names, stable sample keys, CSV injection defense, JSON validation, English and Spanish parity, chart layout and repository hygiene. `tests/readme-count.test.mjs` runs the rest of the suite with the TAP reporter and fails unless this table states the exact count, and the browser audit checks its own count the same way.
 
-The browser audit starts a local server and a headless Chrome with a fresh empty profile in a new temp folder (deleted afterwards, Chrome closed with `Browser.close`). It drives the real page with real mouse and keyboard input at 1440x900, 820x1180 and 390x844 in English and Spanish across every tab and all four profiles. It checks horizontal overflow, touch targets of at least 44 px, text contrast of at least 4.5 to 1, Spanish mode with no leftover English, `getBBox` overlap and clipping of every SVG label, strict input errors, the URL reload round trip with `0.0001`, CSV and JSON downloads, hostile JSON import, keyboard tabs and focus rings, the self-test, reduced motion, a one-page print in both languages, and zero console errors, page errors, failed requests or external requests.
+The browser audit starts a local server and a headless Chrome with a fresh empty profile in a new temp folder (deleted afterwards, Chrome closed with `Browser.close`). It drives the real page with real mouse and keyboard input at 1440x900, 820x1180 and 390x844 in English and Spanish across every tab and all four profiles. It checks horizontal overflow, touch targets of at least 44 px, text contrast of at least 4.5 to 1, Spanish mode with no leftover English, `getBBox` overlap and clipping of every SVG label, strict input errors, the URL reload round trip with `0.0001`, a 59-character plus emoji project name reload, stable sample-name localization after row deletion, conditional print data labels, safe-harbor and reserve labeling, Additional Medicare and QBI phase-out display, cash-out and pricing edge cases, CSV and JSON downloads, hostile JSON import, skip-link activation without hash loss, focused inputs clearing the fixed disclaimer at 320x568 in Spanish, keyboard tabs and focus rings, the self-test, reduced motion, tagged one-page PDFs in both languages, and zero console errors, page errors, failed requests or external requests.
 
 ## Files
 

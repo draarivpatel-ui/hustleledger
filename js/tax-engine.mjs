@@ -14,8 +14,10 @@
 //     line 15 (deductible part of SE tax), floored at zero; see IRC 63(c)(5).
 //   Form 1040-ES: estimated payments generally needed when you expect to owe $1,000 or more
 //     after withholding, and withholding is less than the smaller of 90% of this year's tax or
-//     100% of last year's tax (110% if last year's AGI was over $150,000, not modeled).
+//     100% of last year's tax (110% if last year's AGI was over $150,000).
 //   IRC 199A: 20% qualified business income deduction limited to 20% of taxable income before it.
+//     This solo-proprietor model has zero W-2 employee wages and zero UBIA qualified property,
+//     so the deduction phases out linearly across the 2026 single phase-in range.
 //
 // Every amount is integer cents; each rate line rounds half away from zero (see money.mjs).
 
@@ -37,7 +39,11 @@ export const RULES_2026 = Object.freeze({
   dependentEarnedAddCents: 45000, // $450
   estimatedTaxThresholdCents: 100000, // $1,000
   safeHarborCurrentPct: 90,
+  safeHarborPriorPct: 100,
+  safeHarborPriorHighAgiPct: 110,
   qbiPct: 20,
+  qbiThresholdSingleCents: 20175000, // $201,750 for 2026 single filers
+  qbiPhaseRangeSingleCents: 7500000, // $75,000 phase-in range, ending at $276,750
   // Single filer 2026 rate schedule: [upper bound of bracket in cents, rate per mille]
   brackets: Object.freeze([
     Object.freeze([1240000, 100]),
@@ -64,6 +70,8 @@ export const SOURCES = Object.freeze([
   { id: 'ir25103', label: 'IRS IR-2025-103: 2026 tax inflation adjustments', url: 'https://www.irs.gov/newsroom/irs-releases-tax-inflation-adjustments-for-tax-year-2026-including-amendments-from-the-one-big-beautiful-bill' },
   { id: 'ssa', label: 'SSA: 2026 contribution and benefit base $184,500', url: 'https://www.ssa.gov/OACT/COLA/cbbdet.html' },
   { id: 'sse', label: 'IRS Schedule SE (Form 1040) and instructions', url: 'https://www.irs.gov/forms-pubs/about-schedule-se-form-1040' },
+  { id: 'f8959', label: 'IRS Form 8959: Additional Medicare Tax', url: 'https://www.irs.gov/forms-pubs/about-form-8959' },
+  { id: 'irc199a', label: '26 USC 199A: qualified business income deduction', url: 'https://uscode.house.gov/view.xhtml?req=(title:26%20section:199A%20edition:prelim)' },
   { id: 'p501', label: 'IRS Publication 501: standard deduction for dependents', url: 'https://www.irs.gov/publications/p501' },
   { id: 'i1040', label: 'Instructions for Form 1040: dependent standard deduction worksheet', url: 'https://www.irs.gov/instructions/i1040gi' },
   { id: 'es', label: 'IRS Form 1040-ES: estimated tax for individuals', url: 'https://www.irs.gov/forms-pubs/about-form-1040-es' },
@@ -93,22 +101,22 @@ export function marginalRatePct(taxableCents, rules = RULES_2026) {
 }
 
 /** Schedule SE for one person. Returns integer cents. */
-export function selfEmploymentTax(netProfitCents, w2SsWagesCents = 0, rules = RULES_2026) {
+export function selfEmploymentTax(netProfitCents, w2MedicareWagesCents = 0, rules = RULES_2026) {
   const netEarnings = netProfitCents > 0 ? mulDivHalfUp(netProfitCents, rules.seFactor.num, rules.seFactor.den) : 0;
   const owes = netEarnings >= rules.seThresholdCents;
+  // Form 8959 applies the 0.9% rate to W-2 Medicare wages plus net SE earnings over the
+  // threshold. It applies even when net SE earnings are zero or too low for Schedule SE tax.
+  const addlBase = Math.max(0, Math.max(0, w2MedicareWagesCents) + netEarnings - rules.addlMedicareThresholdCents);
+  const addlMedicare = mulDivHalfUp(addlBase, rules.addlMedicarePerMille, 1000);
   if (!owes) {
-    return { netEarnings, owes: false, ssBase: 0, ssTax: 0, medicareTax: 0, seTax: 0, deductibleHalf: 0, addlMedicare: 0 };
+    return { netEarnings, owes: false, ssBase: 0, ssTax: 0, medicareTax: 0, seTax: 0, deductibleHalf: 0, addlMedicare };
   }
-  const ssRoom = Math.max(0, rules.oasdiWageBaseCents - Math.max(0, w2SsWagesCents));
+  const ssRoom = Math.max(0, rules.oasdiWageBaseCents - Math.max(0, w2MedicareWagesCents));
   const ssBase = Math.min(netEarnings, ssRoom);
   const ssTax = mulDivHalfUp(ssBase, rules.ssRatePerMille, 1000);
   const medicareTax = mulDivHalfUp(netEarnings, rules.medicareRatePerMille, 1000);
   const seTax = ssTax + medicareTax;
   const deductibleHalf = mulDivHalfUp(seTax, 1, 2);
-  // Form 8959 Part II: SE income above the threshold left after wages.
-  const addlRoom = Math.max(0, rules.addlMedicareThresholdCents - Math.max(0, w2SsWagesCents));
-  const addlBase = Math.max(0, netEarnings - addlRoom);
-  const addlMedicare = mulDivHalfUp(addlBase, rules.addlMedicarePerMille, 1000);
   return { netEarnings, owes: true, ssBase, ssTax, medicareTax, seTax, deductibleHalf, addlMedicare };
 }
 
@@ -129,7 +137,17 @@ function federalCore(c, rules) {
   const stdDeduction = standardDeduction(c.filingStatus, earnedIncome, rules);
   const tiBeforeQbi = Math.max(0, agi - stdDeduction);
   const qbiBase = Math.max(0, netProfit - se.deductibleHalf);
-  const qbiDeduction = c.qbi ? Math.min(mulDivHalfUp(qbiBase, rules.qbiPct, 100), mulDivHalfUp(tiBeforeQbi, rules.qbiPct, 100)) : 0;
+  let qbiDeduction = 0;
+  if (c.qbi && qbiBase > 0) {
+    // Solo proprietor model: the business pays no W-2 employee wages and owns no UBIA qualified
+    // property, so the wage/UBIA limit is zero. Inside the phase-in range the otherwise allowable
+    // 20% deduction is reduced linearly; at the top of the range it is fully phased out.
+    const qbi20 = mulDivHalfUp(qbiBase, rules.qbiPct, 100);
+    const excess = Math.min(rules.qbiPhaseRangeSingleCents, Math.max(0, tiBeforeQbi - rules.qbiThresholdSingleCents));
+    const reduction = mulDivHalfUp(qbi20, excess, rules.qbiPhaseRangeSingleCents);
+    const phasedQbi = qbi20 - reduction;
+    qbiDeduction = Math.min(phasedQbi, mulDivHalfUp(tiBeforeQbi, rules.qbiPct, 100));
+  }
   const taxableIncome = Math.max(0, tiBeforeQbi - qbiDeduction);
   const incomeTax = incomeTaxFromSchedule(taxableIncome, rules);
   const federalTotal = incomeTax + se.seTax + se.addlMedicare;
@@ -140,7 +158,7 @@ function federalCore(c, rules) {
 /**
  * Full 2026 estimate. Dollar inputs (validated elsewhere):
  *   grossReceipts, expenses, w2Wages, w2Withholding, unearnedIncome, priorYearTax,
- *   filingStatus 'single' | 'dependent', stateRatePct (0 to 13.3), qbi boolean.
+ *   priorAgiOver150k boolean, filingStatus 'single' | 'dependent', stateRatePct (0 to 13.3), qbi boolean.
  * All outputs are dollars rounded to the cent, computed from integer cents.
  */
 export function computeTax(input, rules = RULES_2026) {
@@ -152,7 +170,8 @@ export function computeTax(input, rules = RULES_2026) {
     withholding: toCents(input.w2Withholding || 0),
     filingStatus: input.filingStatus === 'dependent' ? 'dependent' : 'single',
     stateRatePct: Math.min(rules.stateRateMaxPct, Math.max(0, input.stateRatePct || 0)),
-    qbi: input.qbi !== false
+    qbi: input.qbi !== false,
+    priorAgiOver150k: input.priorAgiOver150k === true
   };
   const priorYearTax = input.priorYearTax === null || input.priorYearTax === undefined ? null : toCents(input.priorYearTax);
 
@@ -168,10 +187,14 @@ export function computeTax(input, rules = RULES_2026) {
   // Round the per-payment percentage UP to the next half percent so the habit over-saves.
   const perPayoutRecommendedPct = Math.ceil(perPayoutPct * 2 - 1e-9) / 2;
 
-  // Form 1040-ES threshold and safe harbor (federal only).
+  // Form 1040-ES threshold and simplified safe harbor (federal only). The prior-year leg is
+  // 110% when the user says 2025 AGI was over $150,000, otherwise 100%. This is still not a
+  // Form 2210 or Schedule AI penalty computation.
   const balanceDue = full.federalTotal - c.withholding;
   const ninety = mulDivHalfUp(full.federalTotal, rules.safeHarborCurrentPct, 100);
-  const requiredAnnual = priorYearTax === null ? ninety : Math.min(ninety, Math.max(0, priorYearTax));
+  const priorYearSafeHarborPct = c.priorAgiOver150k ? rules.safeHarborPriorHighAgiPct : rules.safeHarborPriorPct;
+  const priorYearRequired = priorYearTax === null ? null : mulDivHalfUp(Math.max(0, priorYearTax), priorYearSafeHarborPct, 100);
+  const requiredAnnual = priorYearRequired === null ? ninety : Math.min(ninety, priorYearRequired);
   const estimatesRequired = balanceDue >= rules.estimatedTaxThresholdCents && c.withholding < requiredAnnual;
   const penaltySafeTotal = estimatesRequired ? Math.max(0, requiredAnnual - c.withholding) : 0;
   const penaltySafe = splitEven(penaltySafeTotal, 4);
@@ -218,6 +241,9 @@ export function computeTax(input, rules = RULES_2026) {
     estimatesRequired,
     meetsThreshold: balanceDue >= rules.estimatedTaxThresholdCents,
     priorYearTax: priorYearTax === null ? null : d(priorYearTax),
+    priorAgiOver150k: c.priorAgiOver150k,
+    priorYearSafeHarborPct,
+    priorYearRequired: priorYearRequired === null ? null : d(priorYearRequired),
     quarters
   };
 }

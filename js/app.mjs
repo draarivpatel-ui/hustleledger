@@ -7,7 +7,7 @@ import { compute, sumCents } from './model.mjs';
 import { PRESETS, getPreset, STATE_CODES } from './presets.mjs';
 import {
   FIELD_BY_KEY, CELL_SPEC, PROJECT_SPECS, MAX_PROJECTS, parseField, parseDecimal, plainDecimal,
-  serializeHash, parseHash, defaultState, cleanName
+  serializeHash, parseHash, defaultState, cleanName, localizeSampleProjects
 } from './state.mjs';
 import { toCsv, exportScenario, importScenario } from './export.mjs';
 import { cashflowChart, runwayChart } from './charts.mjs';
@@ -19,6 +19,7 @@ let results;
 let currentTab = 'taxes';
 const invalid = new Set();
 const TABS = ['taxes', 'cashflow', 'stress', 'pricing', 'projects', 'data'];
+const markUserEdit = () => { state.isSyntheticSample = false; };
 
 // ---------- tiny DOM helper ----------
 function h(tag, attrs = {}, ...children) {
@@ -40,6 +41,7 @@ function h(tag, attrs = {}, ...children) {
 }
 const L = (key, params) => t(state.lang, key, params);
 const $m = (n, dp = 0) => money(state.lang, n, dp);
+const runwayTextFor = (cf) => (cf.stress.cashOut ? L('st.cashOut') : cf.stress.runwayMonths === Infinity ? L('st.covered') : L('st.months', { n: num(state.lang, cf.stress.runwayMonths, 1) }));
 
 // ---------- form fields ----------
 function fieldError(code, spec) {
@@ -142,9 +144,11 @@ function buildTaxes() {
       numField('stateRatePct', 'tax.stateRate'),
       numField('w2Wages', 'tax.w2'),
       numField('w2Withholding', 'tax.withholding'),
+      h('p', { class: 'note', text: L('tax.w2Note') }),
       numField('unearnedIncome', 'tax.unearned'),
       checkField('priorYearKnown', 'tax.priorKnown'),
       numField('priorYearTax', 'tax.prior'),
+      checkField('priorAgiOver150k', 'tax.priorAgi'),
       checkField('qbi', 'tax.qbi')),
     h('div', { class: 'stack' },
       h('section', { class: 'card callout', id: 'tax-callout' },
@@ -152,11 +156,11 @@ function buildTaxes() {
         h('p', { class: 'callout-why', id: 'tax-perpayout-why' })),
       card('tax.results', h('table', { class: 'lines', id: 'tax-table' }), h('p', { class: 'note', id: 'tax-nose', hidden: true })),
       card('tax.quarterly',
-        h('p', { id: 'q-threshold' }), h('p', { id: 'q-required' }),
+        h('p', { id: 'q-threshold' }), h('p', { id: 'q-required' }), h('p', { class: 'note', id: 'q-balance' }),
         scroller('tax.quarterly', h('table', { class: 'grid-table', id: 'q-table' })),
         h('p', { class: 'note', text: L('tax.vaultNote') })),
       h('section', { class: 'card' },
-        h('details', {}, h('summary', { text: L('tax.how') }), h('ol', { class: 'how' }, [1, 2, 3, 4, 5, 6].map((i) => h('li', { text: L(`tax.how.${i}`) })))),
+        h('details', {}, h('summary', { text: L('tax.how') }), h('ol', { class: 'how' }, [1, 2, 3, 4, 5, 6, 7].map((i) => h('li', { text: L(`tax.how.${i}`) })))),
         h('details', {}, h('summary', { text: L('tax.notModeled') }), h('ul', { class: 'how' }, [1, 2, 3, 4, 5].map((i) => h('li', { text: L(`tax.nm.${i}`) })))),
         h('details', {}, h('summary', { text: L('tax.sources') }), h('ul', { class: 'how' }, SOURCES.map((s) => h('li', {}, h('a', { href: s.url, rel: 'noopener noreferrer', target: '_blank', lang: 'en', text: s.label })))))))));
 }
@@ -241,7 +245,7 @@ function buildProjects() {
       value: plainDecimal(p[k], spec.dp), 'aria-label': `${L(`pj.${k === 'fee' ? 'fee' : k === 'estHours' ? 'est' : 'act'}`)}, ${p.name}`
     }));
     return h('tr', { id: `pj-row-${i}` },
-      h('td', {}, h('input', { type: 'text', class: 'cell name', id: `p-${i}-name`, 'data-pj': `${i}:name`, value: p.name, maxlength: '60', autocomplete: 'off', 'aria-label': `${L('pj.name')} ${i + 1}` })),
+      h('td', {}, h('input', { type: 'text', class: 'cell name', id: `p-${i}-name`, 'data-pj': `${i}:name`, value: p.name, autocomplete: 'off', 'aria-label': `${L('pj.name')} ${i + 1}` })),
       inp('fee', PROJECT_SPECS.fee), inp('estHours', PROJECT_SPECS.estHours), inp('actualHours', PROJECT_SPECS.actualHours),
       h('td', { class: 'num', id: `p-${i}-quoted` }), h('td', { class: 'num', id: `p-${i}-real` }),
       h('td', { class: 'num', id: `p-${i}-creep` }), h('td', { class: 'num', id: `p-${i}-cost` }),
@@ -276,6 +280,7 @@ function syncDisabled() {
   const set = (key, dis) => { const el = $(`f-${key}`); if (el) el.disabled = dis; };
   set('stateRatePct', state.stateCode !== 'OTHER');
   set('priorYearTax', !state.priorYearKnown);
+  set('priorAgiOver150k', !state.priorYearKnown);
   set('setAsidePct', state.setAsideMode === 'auto');
   set('fixedDraw', state.drawMode === 'auto');
 }
@@ -287,7 +292,7 @@ function refresh() {
   results = compute(state);
   const { tax, cf, pricing, projects } = results;
   const lang = state.lang;
-  const runwayText = cf.stress.runwayMonths === Infinity ? L('st.covered') : L('st.months', { n: num(lang, cf.stress.runwayMonths, 1) });
+  const runwayText = runwayTextFor(cf);
 
   setText('kpi-perPayout-v', pct(lang, tax.perPayoutRecommendedPct / 100, 1));
   setText('kpi-businessTax-v', $m(tax.businessTax));
@@ -303,7 +308,7 @@ function refresh() {
     ['tax.line.gross', tax.grossReceipts], ['tax.line.expenses', -tax.expenses], ['tax.line.profit', tax.netProfit, 'strong'],
     ['tax.line.ne', tax.netEarningsSE], ['tax.line.ss', tax.ssTax], ['tax.line.medicare', tax.medicareTax],
     tax.addlMedicare > 0 ? ['tax.line.addl', tax.addlMedicare] : null,
-    ['tax.line.se', tax.seTax + tax.addlMedicare, 'strong'], ['tax.line.half', -tax.deductibleHalfSE],
+    ['tax.line.se', tax.seTax, 'strong'], ['tax.line.half', -tax.deductibleHalfSE],
     ['tax.line.agi', tax.agi], ['tax.line.std', -tax.standardDeduction],
     state.qbi ? ['tax.line.qbi', -tax.qbiDeduction] : null,
     ['tax.line.ti', tax.taxableIncome], ['tax.line.income', tax.incomeTax], ['tax.line.federal', tax.federalTotal, 'strong'],
@@ -314,8 +319,10 @@ function refresh() {
   nose.hidden = tax.owesSE || tax.netProfit <= 0;
   nose.textContent = L('tax.noSE', { ne: $m(tax.netEarningsSE, 2) });
   setText('q-threshold', L(tax.meetsThreshold ? 'tax.threshold.over' : 'tax.threshold.under', { due: $m(Math.max(0, tax.balanceDue), 2) }));
-  setText('q-required', tax.estimatesRequired ? L('tax.required.yes', { req: $m(tax.requiredAnnualPayment - tax.withholding, 2) })
+  const requiredKey = tax.priorYearTax === null ? 'tax.required.yes.noPrior' : 'tax.required.yes.prior';
+  setText('q-required', tax.estimatesRequired ? L(requiredKey, { req: $m(tax.requiredAnnualPayment - tax.withholding, 2), priorPct: pct(lang, tax.priorYearSafeHarborPct / 100, 0) })
     : tax.meetsThreshold && tax.priorYearTax === 0 ? L('tax.required.priorZero') : L('tax.required.no'));
+  setText('q-balance', L('tax.q.balance', { federal: $m(tax.federalTotal, 2), withholding: $m(tax.withholding, 2), due: $m(tax.balanceDue, 2) }));
   const vaultPays = [...cf.buckets.tax.payments, cf.buckets.tax.dueJan15];
   $('q-table').replaceChildren(
     h('thead', {}, h('tr', {}, ['tax.q.col.q', 'tax.q.col.due', 'tax.q.col.safe', 'tax.q.col.reserve', 'tax.q.col.vault'].map((k) => h('th', { scope: 'col', text: L(k) })))),
@@ -371,6 +378,7 @@ function refresh() {
   const facts = [
     ['st.removedLine', lostLine], ['st.removed', $m(st.removed)], ['st.bufferAt', $m(st.bufferAtPause)], ['st.burn', $m(st.avgBurn)],
     ['st.threshold', $m(st.threshold)], ['st.actionMonth', st.actionMonth < 0 ? L('st.never') : L(`monthLong.${st.actionMonth}`)],
+    ['st.cashOutMonth', st.cashOutMonth < 0 ? L('st.never') : L(`monthLong.${st.cashOutMonth}`)],
     ['st.shortfall', $m(st.shortfall)], ['st.safeDraw', $m(st.safeDraw)]
   ];
   $('st-facts').replaceChildren(...facts.flatMap(([k, v]) => [h('dt', { text: L(k) }), h('dd', { class: 'num', text: v })]));
@@ -385,7 +393,8 @@ function refresh() {
     ['pr.takeHome', $m(pricing.currentTakeHome, 2)], ['pr.effective', $m(pricing.effectiveHourly, 2)]
   ].flatMap(([k, v]) => [h('dt', { text: L(k) }), h('dd', { class: 'num', text: v })]));
   const pw = [];
-  if (!pricing.valid) pw.push(['warn', L('pr.invalid')]);
+  if (pricing.reserveInfeasible) pw.push(['warn', L('pr.invalidReserve')]);
+  else if (!pricing.valid) pw.push(['warn', L('pr.invalid')]);
   else {
     if (pricing.belowMinimumWage) pw.push(['warn', L('pr.warn.wage', { rate: $m(state.currentRate, 2), eff: $m(pricing.effectiveHourly, 2), wage: $m(state.minimumWage, 2) })]);
     if (pricing.belowMinimumRate) pw.push(['warn', L('pr.warn.rate', { rate: $m(state.currentRate, 2), min: $m(pricing.minHourly, 2) })]);
@@ -419,6 +428,7 @@ function refresh() {
 function stressActions(cf) {
   const st = cf.stress;
   const out = [];
+  if (st.cashOut) out.push(L('st.action.cashout', { month: L(`monthLong.${st.cashOutMonth}`) }));
   if (st.status === 'steady') out.push(L('st.action.steady'));
   if (st.drawCut > 0) out.push(L('st.action.cut', { cut: $m(st.drawCut), safe: $m(st.safeDraw) }));
   if (st.status !== 'steady') out.push(L('st.action.reinvest', { threshold: $m(st.threshold) }));
@@ -494,7 +504,7 @@ function renderPrint() {
             h('td', { class: 'num', text: $m(q.penaltySafe, 2) }), h('td', { class: 'num', text: $m(q.reserve, 2) }), h('td', { class: 'num', text: $m(vaultPays[i], 2) })))))),
       h('section', {}, h('h2', { text: L('print.stress') }), dl([
         [L('print.status'), L(`st.status.${st.status}`)],
-        [L('st.runway'), st.runwayMonths === Infinity ? L('st.covered') : L('st.months', { n: num(lang, st.runwayMonths, 1) })],
+        [L('st.runway'), runwayTextFor(cf)],
         [L('st.bufferAt'), $m(st.bufferAtPause)],
         [L('st.burn'), $m(st.avgBurn)],
         [L('st.threshold'), $m(st.threshold)],
@@ -502,7 +512,7 @@ function renderPrint() {
       ])),
       h('section', {}, h('h2', { text: L('st.actions') }), h('ul', { class: 'ps-actions' }, stressActions(cf).slice(0, 3).map((s) => h('li', { text: s })))),
       h('section', { class: 'ps-wide' }, charts)),
-    h('p', { class: 'ps-foot', text: L('print.footer') }));
+    h('p', { class: 'ps-foot', text: L(state.isSyntheticSample ? 'print.footer.sample' : 'print.footer.user') }));
 }
 
 // ---------- hash ----------
@@ -539,6 +549,7 @@ function onInput(e) {
     const r = parseField(f, el.value);
     if (!r.ok) return markField(el, fieldError(r.code, f));
     markField(el, null);
+    markUserEdit();
     state[f.key] = r.value;
     refresh();
   } else if (el.dataset.cell) {
@@ -546,6 +557,7 @@ function onInput(e) {
     const r = parseDecimal(el.value, CELL_SPEC);
     if (!r.ok) return markField(el, fieldError(r.code, CELL_SPEC));
     markField(el, null);
+    markUserEdit();
     state[kind][Number(i)][Number(m)] = r.value;
     refresh();
   } else if (el.dataset.pj) {
@@ -563,6 +575,7 @@ function onInput(e) {
       markField(el, null);
       p[k] = r.value;
     }
+    markUserEdit();
     refresh();
   }
 }
@@ -579,10 +592,12 @@ function onChange(e) {
     const raw = el.value;
     const r = parseField(f, raw);
     if (!r.ok) return;
+    markUserEdit();
     state[f.key] = r.value;
     syncDisabled();
     refresh();
   } else if (el.dataset.bool) {
+    markUserEdit();
     state[el.dataset.bool] = el.checked;
     syncDisabled();
     refresh();
@@ -652,21 +667,21 @@ function onClick(e) {
   const el = e.target.closest('button');
   if (!el) return;
   if (el.dataset.lang && el.dataset.lang !== state.lang) {
-    const from = state.lang;
     state.lang = el.dataset.lang;
-    // Sample project names follow the language until the user renames them.
-    const samples = getPreset(state.preset).projects;
-    state.projects.forEach((p, i) => { if (samples[i] && p.name === samples[i].name[from]) p.name = samples[i].name[state.lang]; });
+    // Stable sample keys translate untouched built-in names even after rows are deleted.
+    localizeSampleProjects(state, state.lang);
     invalid.clear();
     buildShell(`[data-lang="${state.lang}"]`);
     refresh();
   } else if (el.getAttribute('role') === 'tab') {
     selectTab(el.id.replace('tab-', ''), false);
   } else if (el.id === 'pj-add' && state.projects.length < MAX_PROJECTS) {
+    markUserEdit();
     state.projects.push({ name: L('pj.newName'), fee: 100, estHours: 4, actualHours: 0 });
     buildShell(`#p-${state.projects.length - 1}-name`);
     refresh();
   } else if (el.dataset.remove !== undefined) {
+    markUserEdit();
     state.projects.splice(Number(el.dataset.remove), 1);
     buildShell(state.projects.length ? `#p-${Math.max(0, Number(el.dataset.remove) - 1)}-name` : '#pj-add');
     refresh();
@@ -705,8 +720,24 @@ function selectTab(id, focus) {
   renderCharts();
 }
 
+function activateSkipLink() {
+  const main = $('main');
+  main.focus({ preventScroll: false });
+  main.scrollIntoView({ block: 'start' });
+}
+
+function onSkipClick(e) {
+  e.preventDefault();
+  activateSkipLink();
+}
+
 function onKeydown(e) {
   const el = e.target;
+  if (el.id === 'skip-link' && e.key === 'Enter') {
+    e.preventDefault();
+    activateSkipLink();
+    return;
+  }
   if (el.getAttribute && el.getAttribute('role') === 'tab') {
     const i = TABS.indexOf(el.id.replace('tab-', ''));
     let next = null;
@@ -752,6 +783,7 @@ function boot() {
   document.addEventListener('change', onChange);
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', onKeydown);
+  $('skip-link').addEventListener('click', onSkipClick);
   window.addEventListener('resize', onResize);
   window.addEventListener('beforeprint', () => renderPrint());
   $('selftest-dialog').addEventListener('close', () => $('btn-selftest').focus());

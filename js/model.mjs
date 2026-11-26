@@ -15,6 +15,7 @@ export function compute(s) {
   const tax = computeTax({
     grossReceipts: gross, expenses, w2Wages: s.w2Wages, w2Withholding: s.w2Withholding,
     unearnedIncome: s.unearnedIncome, priorYearTax: s.priorYearKnown ? s.priorYearTax : null,
+    priorAgiOver150k: s.priorAgiOver150k,
     filingStatus: s.filingStatus, stateRatePct: effectiveStateRate(s), qbi: s.qbi
   });
   const autoPct = Math.ceil(tax.setAsideOfProfitPct * 100 - 1e-9) / 100;

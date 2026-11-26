@@ -209,6 +209,25 @@ async function main() {
   let chromeStartupError = null;
   let chromeClosed = false;
   let cdp;
+  let interrupted = false;
+  const onSignal = (sig) => {
+    if (interrupted) return;
+    interrupted = true;
+    (async () => {
+      try {
+        if (cdp) await Promise.race([cdp.send('Browser.close'), sleep(1500)]);
+        else if (chrome && !chromeClosed) chrome.kill('SIGTERM');
+      } catch {
+        if (chrome && !chromeClosed) chrome.kill('SIGTERM');
+      }
+      if (chrome) await Promise.race([chromeDone, sleep(3000)]);
+      if (chrome && !chromeClosed) chrome.kill('SIGKILL');
+      try { fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* exiting anyway */ }
+      process.exit(128 + (sig === 'SIGINT' ? 2 : 15));
+    })();
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
   const errors = { console: [], exceptions: [], failed: [], external: [], badStatus: [] };
   try {
     for (const d of [profileDir, downloadDir, fixtureDir]) fs.mkdirSync(d, { recursive: true });
@@ -330,6 +349,7 @@ async function main() {
     const enOnly = [...Object.keys(DICT.en).filter((k) => DICT.en[k] !== DICT.es[k] && !/\{/.test(DICT.en[k]) && DICT.en[k].length > 1).map((k) => DICT.en[k]),
       ...PRESETS.flatMap((p) => p.projects.map((x) => x.name.en))];
     const hashFor = (presetId, lang, mutate) => { const s = defaultState(presetId, lang); if (mutate) mutate(s); return serializeHash(s); };
+    const zeroRows = (s) => { s.streams = s.streams.map((r) => r.map(() => 0)); s.expenses = s.expenses.map((r) => r.map(() => 0)); };
 
     // ---------- 1. three viewports x EN/ES x every tab ----------
     const views = [['desktop', 1440, 900, false], ['tablet', 820, 1180, false], ['phone', 390, 844, true]];
@@ -367,7 +387,7 @@ async function main() {
         await click(`input[data-preset="${id}"]`, `preset ${id}`);
         const expected = compute(defaultState(id, lang));
         const got = await cdp.eval(`['perPayout','businessTax','draw','runway','minRate'].map((k) => document.getElementById('kpi-' + k + '-v').textContent)`);
-        const runway = expected.cf.stress.runwayMonths === Infinity ? t(lang, 'st.covered') : t(lang, 'st.months', { n: num(lang, expected.cf.stress.runwayMonths, 1) });
+        const runway = expected.cf.stress.cashOut ? t(lang, 'st.cashOut') : expected.cf.stress.runwayMonths === Infinity ? t(lang, 'st.covered') : t(lang, 'st.months', { n: num(lang, expected.cf.stress.runwayMonths, 1) });
         const want = [pct(lang, expected.tax.perPayoutRecommendedPct / 100, 1), money(lang, expected.tax.businessTax), money(lang, expected.cf.draw), runway, money(lang, expected.pricing.minHourly, 2)];
         check(`${lang} preset ${id}: KPIs match the engine`, JSON.stringify(got) === JSON.stringify(want), `${got.join(' | ')} vs ${want.join(' | ')}`);
         check(`${lang} preset ${id}: radio checked and focus kept`, await cdp.eval(`document.querySelector('input[data-preset="${id}"]').checked && document.activeElement === document.querySelector('input[data-preset="${id}"]')`));
@@ -375,14 +395,17 @@ async function main() {
       }
     }
 
-    // ---------- 2b. switching language translates untouched sample project names ----------
+    // ---------- 2b. switching language translates untouched sample project names by stable key ----------
     await load(hashFor('webdesign', 'en'));
     await tab('projects');
+    await click('[data-remove="0"]', 'remove first sample project');
     await click('[data-lang="es"]', 'ES button');
-    check('ES button translates sample project names and keeps focus', (await cdp.eval(`document.getElementById('p-0-name').value`)) === defaultState('webdesign', 'es').projects[0].name && (await cdp.eval('document.activeElement.dataset.lang')) === 'es');
+    let projectValues = await cdp.eval(`[...document.querySelectorAll('[id$="-name"]')].filter((e) => e.id.startsWith('p-')).map((e) => e.value)`);
+    check('deleting the first sample project still leaves every remaining sample name translated in Spanish', projectValues[0] === defaultState('webdesign', 'es').projects[1].name && !projectValues.includes('Church event site'), projectValues.join(' | '));
     await type('#p-1-name', 'Mi propio cliente');
     await click('[data-lang="en"]', 'EN button');
-    check('EN button keeps a renamed project as the user typed it', (await cdp.eval(`document.getElementById('p-1-name').value`)) === 'Mi propio cliente' && (await cdp.eval(`document.getElementById('p-0-name').value`)) === 'Bakery landing page');
+    projectValues = await cdp.eval(`[...document.querySelectorAll('[id$="-name"]')].filter((e) => e.id.startsWith('p-')).map((e) => e.value)`);
+    check('EN button keeps a renamed project as typed while stable sample keys translate the rest', projectValues[1] === 'Mi propio cliente' && projectValues[0] === defaultState('webdesign', 'en').projects[1].name, projectValues.join(' | '));
 
     // ---------- 3. strict input errors, EN then ES ----------
     for (const lang of ['en', 'es']) {
@@ -422,6 +445,19 @@ async function main() {
     check('reload restores the manual 0.01% set-aside and the 0.01 cell', (await cdp.eval(`document.getElementById('f-setAsidePct').value`)) === '0.01' && (await cdp.eval(`document.getElementById('c-expenses-1-2').value`)) === '0.01' && (await cdp.eval(`document.querySelector('input[name="r-setAsideMode"][value="manual"]').checked`)));
     check('reload restores project text and 0.25 hours', (await cdp.eval(`document.getElementById('p-0-name').value`)) === '=HYPERLINK("http://x.example","pwn")' && (await cdp.eval(`document.getElementById('p-0-actualHours').value`)) === '0.25');
     check('hash is identical after the reload', (await cdp.eval('location.hash')) === hashBefore);
+
+    // ---------- 4b. Unicode-safe project names and conditional print data label ----------
+    await load(hashFor('webdesign', 'en'));
+    check('unmodified sample print footer uses the synthetic-data label', (await text('.ps-foot')) === t('en', 'print.footer.sample'));
+    await tab('projects');
+    const rocketName = `${'x'.repeat(59)}\u{1F680}`;
+    await type('#p-0-name', rocketName);
+    const unicodeHash = await cdp.eval('location.hash');
+    check('59 ASCII characters plus an emoji save to the URL hash without a URI error', (await cdp.eval(`document.getElementById('p-0-name').value`)) === rocketName && unicodeHash.includes('pj='), unicodeHash.slice(0, 120));
+    await reload();
+    check('the emoji project name reloads intact and the hash is stable', (await cdp.eval(`document.getElementById('p-0-name').value`)) === rocketName && (await cdp.eval('location.hash')) === unicodeHash);
+    check('edited scenario print footer uses the user-entered label', (await text('.ps-foot')) === t('en', 'print.footer.user'));
+    await load(hashBefore);
 
     // ---------- 5. CSV and JSON downloads ----------
     await tab('data');
@@ -469,6 +505,78 @@ async function main() {
     await setFile(good);
     check('valid JSON import switches preset, language and values', (await text('#data-status')) === t('en', 'data.imported') && (await cdp.eval('document.documentElement.lang')) === 'en' && (await cdp.eval(`document.querySelector('input[data-preset="creator"]').checked`)) && (await cdp.eval('location.hash')).includes('&sb=777&'));
 
+    // ---------- 6b. tax safe harbor, reserve labels, QBI and Additional Medicare in the page ----------
+    const safeState = defaultState('webdesign', 'en');
+    zeroRows(safeState);
+    safeState.streams[0][0] = 50000;
+    safeState.filingStatus = 'single';
+    safeState.qbi = false;
+    safeState.priorYearTax = 5000;
+    safeState.priorAgiOver150k = true;
+    await load(serializeHash(safeState));
+    const qRequired = await text('#q-required');
+    check('110 percent safe harbor is shown as a simplified estimate, never a penalty guarantee', qRequired.includes('110%') && qRequired.includes('not a Form 2210 or Schedule AI determination') && !qRequired.includes('avoids the underpayment penalty'), qRequired);
+    const safeTax = compute(safeState).tax;
+    const expectedBalance = t('en', 'tax.q.balance', { federal: money('en', safeTax.federalTotal, 2), withholding: money('en', safeTax.withholding, 2), due: money('en', safeTax.balanceDue, 2) });
+    check('1040-ES balance row is federal minus federal withholding only', (await text('#q-balance')) === expectedBalance, await text('#q-balance'));
+    const qHead = await cdp.eval(`document.getElementById('q-table').querySelector('thead').textContent`);
+    check('quarterly columns separate simplified federal installments from fed plus state reserves', qHead.includes(t('en', 'tax.q.col.safe')) && qHead.includes(t('en', 'tax.q.col.reserve')) && qHead.includes(t('en', 'tax.q.col.vault')), qHead);
+
+    const medState = defaultState('webdesign', 'en');
+    zeroRows(medState);
+    medState.filingStatus = 'single';
+    medState.qbi = false;
+    medState.w2Wages = 250000;
+    await load(serializeHash(medState));
+    const medTable = await text('#tax-table');
+    check('250000 W-2 wages with no SE income shows 450 Additional Medicare Tax', medTable.includes(t('en', 'tax.line.addl')) && medTable.includes(money('en', 450, 2)), medTable.replace(/\s+/g, ' ').slice(0, 220));
+    const taxPanelText = await text('#panel-taxes');
+    check('W-2 note discloses the Box 1, Box 3 and Box 5 simplification', taxPanelText.includes('Box 1') && taxPanelText.includes('Box 3') && taxPanelText.includes('Box 5'));
+
+    const qbiState = defaultState('webdesign', 'en');
+    zeroRows(qbiState);
+    qbiState.streams[0][0] = 400000;
+    qbiState.filingStatus = 'single';
+    qbiState.qbi = true;
+    await load(serializeHash(qbiState));
+    const qbiRow = await cdp.eval(`(() => { const row = [...document.querySelectorAll('#tax-table tr')].find((r) => r.querySelector('th')?.textContent === ${JSON.stringify(t('en', 'tax.line.qbi'))}); return row ? row.textContent : ''; })()`);
+    check('400000 solo profit shows QBI fully phased out at zero in the page', qbiRow.includes(money('en', 0, 2)) && !qbiRow.includes(money('en', 25697, 2)), qbiRow);
+
+    // ---------- 6c. cash-out and pricing edge cases in the page ----------
+    const cfState = defaultState('webdesign', 'en');
+    zeroRows(cfState);
+    cfState.streams[0][2] = 3000;
+    cfState.expenses[0][0] = 1000;
+    cfState.startingBuffer = 100;
+    cfState.setAsideMode = 'manual';
+    cfState.setAsidePct = 0;
+    cfState.drawMode = 'fixed';
+    cfState.fixedDraw = 0;
+    cfState.stressStart = 0;
+    cfState.stressMode = 'zero';
+    cfState.bufferMonths = 0;
+    cfState.reinvestPct = 0;
+    await load(serializeHash(cfState));
+    await tab('stress');
+    check('negative cumulative cash in the pause is a Shortfall / Cash-Out, never Watch', (await text('#kpi-runway-v')) === t('en', 'st.cashOut') && (await text('#st-runway')) === t('en', 'st.cashOut') && (await text('#st-status')) === t('en', 'st.status.act'), `${await text('#kpi-runway-v')} / ${await text('#st-status')}`);
+    check('cash-out month and action explain that later receipts cannot pay earlier bills', (await text('#st-facts')).includes(t('en', 'monthLong.0')) && (await text('#st-actions')).includes('later receipts'));
+
+    const lossState = defaultState('webdesign', 'en');
+    lossState.setAsideMode = 'manual';
+    lossState.setAsidePct = 60;
+    lossState.currentRate = 0;
+    lossState.overheadMonthly = 100;
+    await load(serializeHash(lossState));
+    await tab('pricing');
+    check('zero revenue minus overhead is a full loss, never a negative tax refund', (await text('#pr-facts')).includes(money('en', -100, 2)), (await text('#pr-facts')).replace(/\s+/g, ' '));
+
+    const reserveState = defaultState('webdesign', 'en');
+    reserveState.setAsideMode = 'manual';
+    reserveState.setAsidePct = 100;
+    await load(serializeHash(reserveState));
+    await tab('pricing');
+    check('100 percent set-aside is infeasible in the pricing UI instead of clamped', (await text('#pr-min')) === t('en', 'pj.na') && (await text('#pr-warn')).includes(t('en', 'pr.invalidReserve')), `${await text('#pr-min')} / ${await text('#pr-warn')}`);
+
     // ---------- 7. invalid link values fall back with a notice ----------
     await load(hashFor('webdesign', 'en').replace(/&sr=[^&]*/, '&sr=1e-7').replace(/&tg=[^&]*/, '&tg=%E0%A4%A') + '&__proto__=x');
     check('a hostile link shows a reset notice and keeps working', !(await cdp.eval(`document.getElementById('link-notice').hidden`)) && (await text('#link-notice')).includes('sr') && (await text('#link-notice')).includes('tg'));
@@ -485,6 +593,25 @@ async function main() {
     await reload();
     await key('Tab');
     check('first Tab reaches the skip link', (await cdp.eval('document.activeElement.id')) === 'skip-link');
+    const beforeSkipHash = await cdp.eval('location.hash');
+    await key('Enter');
+    check('activating the skip link moves focus to main without changing the saved hash', (await cdp.eval('document.activeElement.id')) === 'main' && (await cdp.eval('location.hash')) === beforeSkipHash);
+
+    // ---------- 8b. focused inputs clear the fixed disclaimer at 320x568 in Spanish ----------
+    await viewport(320, 568, true);
+    await load(hashFor('tutoring', 'es'));
+    await tab('taxes');
+    await cdp.eval(`document.getElementById('f-w2Withholding').focus(); true`);
+    await sleep(180);
+    const disclaim = await cdp.eval(`(() => {
+      const input = document.getElementById('f-w2Withholding');
+      const r = input.getBoundingClientRect();
+      const d = document.getElementById('disclaimer').getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { active: document.activeElement === input, bottom: r.bottom, top: d.top, hit: hit === input, h: d.height };
+    })()`);
+    check('320x568 Spanish: a focused input is visible above the fixed disclaimer', disclaim.active && disclaim.hit && disclaim.bottom <= disclaim.top + 1, JSON.stringify(disclaim));
+    await viewport(1440, 900, false);
 
     // ---------- 9. self-test ----------
     await click('#btn-selftest', 'self-test button');
@@ -507,6 +634,7 @@ async function main() {
       s.expenses = s.expenses.map((r) => r.map(() => 1));
       s.w2Wages = 1000000; s.stateCode = 'OTHER'; s.stateRatePct = 13.3; s.startingBuffer = 1000000;
     };
+    check('print sheet is visually hidden on screen without aria-hidden', (await attr('#print-sheet', 'aria-hidden')) === null && (await cdp.eval(`getComputedStyle(document.getElementById('print-sheet')).display`)) === 'none');
     const pdfPages = {};
     const printCases = [...PRESET_IDS.flatMap((id) => ['en', 'es'].map((lang) => [id, lang, null])), ['webdesign', 'en', maxState], ['webdesign', 'es', maxState]];
     for (const [id, lang, mutate] of printCases) {
@@ -526,14 +654,18 @@ async function main() {
       })()`);
       check(`print ${label}: sheet fits the printable area without clipping`, fit.h <= 979 && fit.w <= fit.cw + 1 && fit.overflowY === 'visible', `${fit.h}px tall, ${fit.w}/${fit.cw} wide`);
       check(`print ${label}: every section has size and the screen UI is hidden`, fit.n >= 8 && fit.empty === 0 && fit.screenHidden, `${fit.n} sections, ${fit.empty} empty`);
+      const footerKey = mutate ? 'print.footer.user' : 'print.footer.sample';
+      check(`print ${label}: data label matches sample versus user-entered state`, (await text('.ps-foot')) === t(lang, footerKey), await text('.ps-foot'));
       await svgCheck(`print ${label}`, '#print-sheet svg.chart', 2);
       if (shotsDir && !mutate && id === 'webdesign') await shot(`print-${lang}`, true);
       await cdp.send('Emulation.setEmulatedMedia', { media: '' });
-      const pdf = await cdp.send('Page.printToPDF', { paperWidth: 8.5, paperHeight: 11, preferCSSPageSize: true, printBackground: true });
+      const pdf = await cdp.send('Page.printToPDF', { paperWidth: 8.5, paperHeight: 11, preferCSSPageSize: true, printBackground: true, generateTaggedPDF: true });
       const buf = Buffer.from(pdf.data, 'base64');
-      const pages = (buf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g) || []).length;
+      const pdfText = buf.toString('latin1');
+      const pages = (pdfText.match(/\/Type\s*\/Page(?!s)/g) || []).length;
       pdfPages[label] = pages;
       check(`print ${label}: PDF is exactly 1 US Letter page`, pages === 1, `${pages} pages`);
+      check(`print ${label}: PDF carries an accessibility structure tree`, pdfText.includes('/StructTreeRoot'));
     }
     await viewport(1440, 900);
 

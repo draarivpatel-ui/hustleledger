@@ -175,9 +175,15 @@ export function runCashflow(schedule, settings) {
   for (let m = st.start; m < MONTHS; m += 1) if (sMonths[m].buffer < threshold) { actionMonth = m; break; }
   const stressShortfall = sum(sMonths.map((x) => x.shortfall));
   const stressSafeDraw = maxSafeDraw(sVault.map((r) => r.afterTax), startCents, floor);
-  // Act: owner pay runs short or under 2 months of runway. Watch: under 3 months, or the buffer
-  // crosses the action threshold at any point after the pause starts. Steady otherwise.
-  const status = stressShortfall > 0 || runwayMonths < 2 ? 'act' : runwayMonths < 3 || actionMonth >= 0 ? 'watch' : 'steady';
+  // A negative cumulative buffer is a cash-out even if a later month brings the year back above
+  // zero: later receipts cannot pay bills that were already due. Owner pay can be zero, so this
+  // check is independent of the owner-pay shortfall total.
+  const cashOutMonths = sMonths.flatMap((x, m) => (x.buffer < 0 ? [m] : []));
+  const cashOut = cashOutMonths.length > 0;
+  const cashOutMonth = cashOut ? cashOutMonths[0] : -1;
+  // Act: any cash-out, owner pay runs short or under 2 months of runway. Watch: under 3 months,
+  // or the buffer crosses the action threshold at any point after the pause starts. Steady otherwise.
+  const status = cashOut || stressShortfall > 0 || runwayMonths < 2 ? 'act' : runwayMonths < 3 || actionMonth >= 0 ? 'watch' : 'steady';
   let sLowest = startCents;
   sMonths.forEach((x) => { if (x.buffer < sLowest) sLowest = x.buffer; });
 
@@ -209,6 +215,7 @@ export function runCashflow(schedule, settings) {
       mode: settings.stressMode === 'zero' ? 'zero' : 'top', start: st.start, topIndex: st.topIndex,
       removed: d(st.removed), bufferAtPause: d(bufferAtPause), avgBurn: d(Math.round(avgBurn)),
       runwayMonths, threshold: d(threshold), actionMonth, shortfall: d(stressShortfall),
+      cashOut, cashOutMonth, cashOutMonths,
       safeDraw: d(stressSafeDraw), drawCut: d(Math.max(0, draw - stressSafeDraw)), status,
       lowest: d(sLowest), buffers: sMonths.map((x) => d(x.buffer)), shortfalls: sMonths.map((x) => d(x.shortfall))
     }

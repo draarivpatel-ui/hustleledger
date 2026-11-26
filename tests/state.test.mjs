@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDecimal, plainDecimal, serializeHash, parseHash, defaultState, FIELDS, cleanName } from '../js/state.mjs';
+import { parseDecimal, plainDecimal, serializeHash, parseHash, defaultState, FIELDS, cleanName, localizeSampleProjects, isUnmodifiedSampleState } from '../js/state.mjs';
 import { PRESET_IDS } from '../js/presets.mjs';
 
 const spec = { min: 0, max: 1000000, dp: 4 };
@@ -54,6 +54,7 @@ test('hash round-trips the full real state for every preset, including tiny deci
     s.setAsidePct = 0.01;
     s.streams[0][3] = 0.01;
     s.projects.push({ name: 'Logo & menu, "rush" | 100% ~ fun', fee: 0.5, estHours: 0.25, actualHours: 0 });
+    s.isSyntheticSample = false;
     const h = serializeHash(s);
     assert.doesNotMatch(h, /\de[-+]?\d/i, 'no exponent anywhere');
     const back = parseHash(h);
@@ -109,4 +110,74 @@ test('sample project names come in the page language', () => {
 test('every scalar field has a unique hash key', () => {
   const keys = FIELDS.map((f) => f.h);
   assert.equal(new Set(keys).size, keys.length);
+});
+
+
+test('project names truncate by code point so emoji never split or break the URL hash', () => {
+  const raw = 'x'.repeat(59) + '\u{1F680}';
+  const name = cleanName(raw);
+  assert.equal(Array.from(name).length, 60);
+  assert.equal(name.endsWith('\u{1F680}'), true);
+  assert.doesNotThrow(() => encodeURIComponent(name));
+  const s = defaultState();
+  s.projects[0] = { name, fee: 100, estHours: 4, actualHours: 1 };
+  s.isSyntheticSample = false;
+  let h;
+  assert.doesNotThrow(() => { h = serializeHash(s); });
+  const back = parseHash(h);
+  assert.deepEqual(back.notices, []);
+  assert.equal(back.state.projects[0].name, name);
+  assert.equal(serializeHash(back.state), h);
+});
+
+test('cleanName replaces a lone surrogate instead of throwing during hash serialization', () => {
+  const name = cleanName('abc\uD800def');
+  assert.equal(name, 'abc\uFFFDdef');
+  const s = defaultState();
+  s.projects[0] = { name, fee: 100, estHours: 4, actualHours: 1 };
+  assert.doesNotThrow(() => serializeHash(s));
+});
+
+test('sample project names localize by stable key after earlier rows are deleted', () => {
+  const s = defaultState('webdesign', 'en');
+  const removed = s.projects.shift();
+  assert.equal(removed.sampleKey, 'webdesign.bakery');
+  localizeSampleProjects(s, 'es');
+  const expected = defaultState('webdesign', 'es').projects.slice(1).map((p) => p.name);
+  assert.deepEqual(s.projects.map((p) => p.name), expected);
+  assert.ok(!s.projects.some((p) => p.name === 'Church event site'));
+});
+
+test('synthetic sample tracking distinguishes untouched samples from edits', () => {
+  const s = defaultState('webdesign', 'en');
+  assert.equal(isUnmodifiedSampleState(s), true);
+  const edited = defaultState('webdesign', 'en');
+  edited.startingBuffer += 1;
+  assert.equal(isUnmodifiedSampleState(edited), false);
+  const deleted = defaultState('webdesign', 'en');
+  deleted.projects.shift();
+  assert.equal(isUnmodifiedSampleState(deleted), false);
+});
+
+
+test('a synthetic flag in the hash is trusted only when every value is still the untouched sample', () => {
+  const s = defaultState('webdesign', 'en');
+  s.startingBuffer += 1;
+  s.isSyntheticSample = true;
+  const back = parseHash(serializeHash(s));
+  assert.equal(back.state.isSyntheticSample, false);
+  const clean = parseHash(serializeHash(defaultState('webdesign', 'en')));
+  assert.equal(clean.state.isSyntheticSample, true);
+});
+
+
+test('an invalid synthetic flag falls back to whether the values are truly unmodified', () => {
+  const cleanHash = serializeHash(defaultState('webdesign', 'en')).replace('&sy=1&', '&sy=x&');
+  const clean = parseHash(cleanHash);
+  assert.equal(clean.notices.some((n) => n.key === 'sy' && n.code === 'format'), true);
+  assert.equal(clean.state.isSyntheticSample, true);
+  const edited = defaultState('webdesign', 'en');
+  edited.startingBuffer += 1;
+  const dirty = parseHash(serializeHash(edited).replace('&sy=1&', '&sy=x&'));
+  assert.equal(dirty.state.isSyntheticSample, false);
 });

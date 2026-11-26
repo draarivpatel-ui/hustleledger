@@ -12,25 +12,30 @@ const ceilCents = (x) => Math.ceil(x * 100 - 1e-7) / 100;
 const roundCents = (x) => Math.round(x * 100) / 100;
 
 export function computePricing(p) {
-  const t = Math.min(0.95, Math.max(0, (p.taxSetAsidePct || 0) / 100));
+  const t = Math.max(0, (p.taxSetAsidePct || 0) / 100);
+  const reserveInfeasible = t >= 1;
   const admin = Math.min(0.9, Math.max(0, (p.adminPct || 0) / 100));
   const weeks = Math.max(0, 52 - (p.weeksOff || 0));
   const billableMonth = ((p.billableHoursWeek || 0) * weeks) / 12;
   const totalMonth = billableMonth / (1 - admin);
   const overhead = p.overheadMonthly || 0;
-  const revenueNeeded = (p.takeHomeGoal || 0) / (1 - t) + overhead;
-  const valid = billableMonth > 0;
+  const revenueNeeded = reserveInfeasible ? 0 : (p.takeHomeGoal || 0) / (1 - t) + overhead;
+  const valid = billableMonth > 0 && !reserveInfeasible;
   const minHourly = valid ? ceilCents(revenueNeeded / billableMonth) : null;
   const projectHours = p.projectHours || 0;
   const minProjectQuote = valid ? Math.ceil(minHourly * projectHours * (1 + (p.scopeBufferPct || 0) / 100) - 1e-7) : null;
 
   // What the current rate really pays per hour worked, after overhead, tax and admin time.
+  // A loss is a loss in full: a tax reserve is never a negative tax credit or refund.
   const currentRevenue = (p.currentRate || 0) * billableMonth;
-  const currentTakeHome = (currentRevenue - overhead) * (1 - t);
+  const netBeforeTax = currentRevenue - overhead;
+  const taxReserve = Math.max(0, netBeforeTax) * t;
+  const currentTakeHome = netBeforeTax - taxReserve;
   const effectiveHourly = totalMonth > 0 ? currentTakeHome / totalMonth : 0;
   const minimumWage = p.minimumWage || 0;
   return {
     valid,
+    reserveInfeasible,
     billableHoursMonth: roundCents(billableMonth),
     totalHoursMonth: roundCents(totalMonth),
     revenueNeeded: roundCents(revenueNeeded),

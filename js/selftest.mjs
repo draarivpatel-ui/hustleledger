@@ -31,6 +31,7 @@ export function runSelfTest() {
     const s = defaultState(id);
     s.stateCode = 'OTHER';
     s.stateRatePct = 0.0001;
+    s.isSyntheticSample = false;
     return JSON.stringify(parseHash(serializeHash(s)).state) === JSON.stringify(s);
   }));
   check('self.c.csv', ['=1', '+1', '-1', '@1', '\t=1', '\r=1', ' \u200B=1', '\uFEFF=1'].every((x) => neutralizeCell(x).startsWith("'")));

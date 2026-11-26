@@ -53,9 +53,10 @@ export const FIELDS = Object.freeze([
   { key: 'unearnedIncome', h: 'ui', kind: 'num', ...money },
   { key: 'priorYearKnown', h: 'pk', kind: 'bool' },
   { key: 'priorYearTax', h: 'py', kind: 'num', ...money },
+  { key: 'priorAgiOver150k', h: 'pa', kind: 'bool' },
   { key: 'qbi', h: 'qb', kind: 'bool' },
   { key: 'setAsideMode', h: 'am', kind: 'enum', values: ['auto', 'manual'] },
-  { key: 'setAsidePct', h: 'ap', kind: 'num', min: 0, max: 60, dp: 2 },
+  { key: 'setAsidePct', h: 'ap', kind: 'num', min: 0, max: 100, dp: 2 },
   { key: 'startingBuffer', h: 'sb', kind: 'num', ...money },
   { key: 'bufferMonths', h: 'bm', kind: 'num', min: 0, max: 12, dp: 1 },
   { key: 'reinvestPct', h: 'ri', kind: 'num', min: 0, max: 100, dp: 2 },
@@ -84,14 +85,29 @@ export const PROJECT_SPECS = Object.freeze({
   actualHours: Object.freeze({ min: 0, max: 5000, dp: 2 })
 });
 
-/** Strip control and invisible format characters, collapse spaces, trim, and cap the length. */
+/** Replace lone surrogates so encodeURIComponent can never throw on a cleaned name. */
+function wellFormedText(s) {
+  return s.replace(/[\uD800-\uDFFF]/g, (ch, i, all) => {
+    const code = ch.charCodeAt(0);
+    if (code <= 0xDBFF) {
+      const next = all.charCodeAt(i + 1);
+      if (next >= 0xDC00 && next <= 0xDFFF) return ch;
+    } else {
+      const prev = all.charCodeAt(i - 1);
+      if (prev >= 0xD800 && prev <= 0xDBFF) return ch;
+    }
+    return '\uFFFD';
+  });
+}
+
+/** Strip control and invisible format characters, collapse spaces, trim, and cap code points. */
 export function cleanName(raw) {
   if (typeof raw !== 'string') return '';
-  return raw
+  const cleaned = wellFormedText(raw)
     .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, MAX_NAME);
+    .trim();
+  return Array.from(cleaned).slice(0, MAX_NAME).join('');
 }
 
 /** A fresh state from a preset. */
@@ -109,6 +125,7 @@ export function defaultState(presetId = 'webdesign', lang = 'en') {
     unearnedIncome: p.tax.unearnedIncome,
     priorYearKnown: true,
     priorYearTax: p.tax.priorYearTax,
+    priorAgiOver150k: false,
     qbi: true,
     setAsideMode: 'auto',
     setAsidePct: 15,
@@ -122,8 +139,48 @@ export function defaultState(presetId = 'webdesign', lang = 'en') {
     ...p.pricing,
     streams: p.streams.map((s) => s.monthly.slice()),
     expenses: p.expenses.map((e) => e.monthly.slice()),
-    projects: p.projects.map((x) => ({ name: x.name[lang === 'es' ? 'es' : 'en'], fee: x.fee, estHours: x.estHours, actualHours: x.actualHours }))
+    projects: p.projects.map((x) => ({ name: x.name[lang === 'es' ? 'es' : 'en'], fee: x.fee, estHours: x.estHours, actualHours: x.actualHours, sampleKey: x.key })),
+    isSyntheticSample: true
   };
+}
+
+export const SAMPLE_KEY_RE = /^[a-z][a-z0-9]*(?:\.[a-z0-9]+)?$/;
+
+/** Fill in stable sample keys for links or files written before keys existed. */
+export function inferSampleKeys(presetId, projects) {
+  const samples = getPreset(presetId).projects;
+  for (const p of projects) {
+    if (typeof p.sampleKey === 'string' && SAMPLE_KEY_RE.test(p.sampleKey) && samples.some((x) => x.key === p.sampleKey)) continue;
+    const match = samples.find((x) => p.fee === x.fee && p.estHours === x.estHours && p.actualHours === x.actualHours && (p.name === x.name.en || p.name === x.name.es));
+    if (match) p.sampleKey = match.key;
+    else delete p.sampleKey;
+  }
+  return projects;
+}
+
+/** Translate built-in sample project names by stable key, never by row position. */
+export function localizeSampleProjects(state, lang = state.lang) {
+  const samples = new Map(getPreset(state.preset).projects.map((x) => [x.key, x]));
+  inferSampleKeys(state.preset, state.projects);
+  for (const p of state.projects) {
+    const sample = samples.get(p.sampleKey);
+    if (!sample) continue;
+    if (p.name === sample.name.en || p.name === sample.name.es) p.name = sample.name[lang === 'es' ? 'es' : 'en'];
+  }
+  return state;
+}
+
+/** True when every value is exactly the untouched preset sample in the current language. */
+export function isUnmodifiedSampleState(state) {
+  const d = defaultState(state.preset, state.lang);
+  for (const f of FIELDS) if (state[f.key] !== d[f.key]) return false;
+  const rowsEqual = (a, b) => a.length === b.length && a.every((row, i) => row.length === b[i].length && row.every((v, m) => v === b[i][m]));
+  if (!rowsEqual(state.streams, d.streams) || !rowsEqual(state.expenses, d.expenses)) return false;
+  if (state.projects.length !== d.projects.length) return false;
+  return state.projects.every((p, i) => {
+    const q = d.projects[i];
+    return p.name === q.name && p.fee === q.fee && p.estHours === q.estHours && p.actualHours === q.actualHours && p.sampleKey === q.sampleKey;
+  });
 }
 
 function fieldText(f, value) {
@@ -145,12 +202,17 @@ const rowText = (row) => row.map((x) => plainDecimal(x, CELL_SPEC.dp)).join('~')
 export function serializeHash(state) {
   const parts = [`v=${SCHEMA_VERSION}`];
   for (const f of FIELDS) parts.push(`${f.h}=${fieldText(f, state[f.key])}`);
+  parts.push(`sy=${state.isSyntheticSample === false ? '0' : '1'}`);
   state.streams.forEach((row, i) => parts.push(`i${i}=${rowText(row)}`));
   state.expenses.forEach((row, i) => parts.push(`e${i}=${rowText(row)}`));
-  const pj = state.projects.map((x) => [
-    encodeURIComponent(x.name),
-    plainDecimal(x.fee, 2), plainDecimal(x.estHours, 2), plainDecimal(x.actualHours, 2)
-  ].join(',')).join('|');
+  const pj = state.projects.map((x) => {
+    const bits = [
+      encodeURIComponent(x.name),
+      plainDecimal(x.fee, 2), plainDecimal(x.estHours, 2), plainDecimal(x.actualHours, 2)
+    ];
+    if (x.sampleKey) bits.push(encodeURIComponent(x.sampleKey));
+    return bits.join(',');
+  }).join('|');
   parts.push(`pj=${pj}`);
   return `#${parts.join('&')}`;
 }
@@ -170,15 +232,24 @@ function parseRow(text) {
 /** Parse one project from its hash text, or null. */
 function parseProjectText(text) {
   const bits = text.split(',');
-  if (bits.length !== 4) return null;
+  if (bits.length !== 4 && bits.length !== 5) return null;
   let name;
-  try { name = cleanName(decodeURIComponent(bits[0])); } catch { return null; }
+  let sampleKey;
+  try {
+    name = cleanName(decodeURIComponent(bits[0]));
+    if (bits.length === 5) {
+      sampleKey = decodeURIComponent(bits[4]);
+      if (!SAMPLE_KEY_RE.test(sampleKey)) return null;
+    }
+  } catch { return null; }
   if (!name) return null;
   const fee = parseDecimal(bits[1], PROJECT_SPECS.fee);
   const est = parseDecimal(bits[2], PROJECT_SPECS.estHours);
   const act = parseDecimal(bits[3], PROJECT_SPECS.actualHours);
   if (!fee.ok || !est.ok || !act.ok) return null;
-  return { name, fee: fee.value, estHours: est.value, actualHours: act.value };
+  const out = { name, fee: fee.value, estHours: est.value, actualHours: act.value };
+  if (sampleKey) out.sampleKey = sampleKey;
+  return out;
 }
 
 /**
@@ -234,6 +305,17 @@ export function parseHash(hash) {
     }
     if (items.length > MAX_PROJECTS) notices.push({ key: 'pj', code: 'range' });
     state.projects = projects;
+  }
+  localizeSampleProjects(state, state.lang);
+  if (pairs.has('sy')) {
+    const raw = pairs.get('sy');
+    if (raw === '1' || raw === '0') state.isSyntheticSample = raw === '1' && isUnmodifiedSampleState(state);
+    else {
+      notices.push({ key: 'sy', code: 'format' });
+      state.isSyntheticSample = isUnmodifiedSampleState(state);
+    }
+  } else {
+    state.isSyntheticSample = isUnmodifiedSampleState(state);
   }
   return { state, notices, empty: false };
 }

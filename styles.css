@@ -30,7 +30,8 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-bottom: 84px; }
+input, select, textarea, button, summary, [role="tab"] { scroll-margin-bottom: 88px; }
 body {
   margin: 0;
   background: var(--paper);
@@ -264,6 +265,8 @@ dialog h2 { font-size: 1.3rem; margin-bottom: 8px; }
   .buckets { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
+  html { scroll-padding-bottom: 112px; }
+  input, select, textarea, button, summary, [role="tab"] { scroll-margin-bottom: 116px; }
   .screen { padding: 0 16px; }
   .masthead h1 { font-size: 1.7rem; }
   .preset-grid { grid-template-columns: minmax(0, 1fr); }

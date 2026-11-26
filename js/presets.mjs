@@ -19,9 +19,9 @@ export const PRESETS = Object.freeze([
     plan: { startingBuffer: 300, bufferMonths: 2, reinvestPct: 30, stressStart: 5, stressMode: 'top' },
     pricing: { takeHomeGoal: 600, billableHoursWeek: 10, adminPct: 30, overheadMonthly: 60, weeksOff: 6, currentRate: 25, minimumWage: 7.25, projectHours: 20, scopeBufferPct: 15 },
     projects: [
-      { name: { en: 'Bakery landing page', es: 'Página de una panadería' }, fee: 450, estHours: 15, actualHours: 22 },
-      { name: { en: 'Church event site', es: 'Sitio para un evento de la iglesia' }, fee: 600, estHours: 20, actualHours: 19 },
-      { name: { en: 'Robotics team portfolio', es: 'Portafolio del equipo de robótica' }, fee: 350, estHours: 10, actualHours: 16 }
+      { key: 'webdesign.bakery', name: { en: 'Bakery landing page', es: 'Página de una panadería' }, fee: 450, estHours: 15, actualHours: 22 },
+      { key: 'webdesign.church', name: { en: 'Church event site', es: 'Sitio para un evento de la iglesia' }, fee: 600, estHours: 20, actualHours: 19 },
+      { key: 'webdesign.robotics', name: { en: 'Robotics team portfolio', es: 'Portafolio del equipo de robótica' }, fee: 350, estHours: 10, actualHours: 16 }
     ]
   },
   {
@@ -40,9 +40,9 @@ export const PRESETS = Object.freeze([
     plan: { startingBuffer: 500, bufferMonths: 3, reinvestPct: 20, stressStart: 3, stressMode: 'top' },
     pricing: { takeHomeGoal: 1200, billableHoursWeek: 14, adminPct: 20, overheadMonthly: 110, weeksOff: 8, currentRate: 30, minimumWage: 7.25, projectHours: 10, scopeBufferPct: 10 },
     projects: [
-      { name: { en: 'AP Calculus 10-session pack', es: 'Paquete de 10 sesiones de cálculo AP' }, fee: 300, estHours: 10, actualHours: 12.5 },
-      { name: { en: 'SAT math bootcamp (group)', es: 'Curso intensivo de matemáticas SAT (grupo)' }, fee: 480, estHours: 12, actualHours: 12 },
-      { name: { en: 'Geometry finals review', es: 'Repaso final de geometría' }, fee: 120, estHours: 4, actualHours: 6 }
+      { key: 'tutoring.calculus', name: { en: 'AP Calculus 10-session pack', es: 'Paquete de 10 sesiones de cálculo AP' }, fee: 300, estHours: 10, actualHours: 12.5 },
+      { key: 'tutoring.sat', name: { en: 'SAT math bootcamp (group)', es: 'Curso intensivo de matemáticas SAT (grupo)' }, fee: 480, estHours: 12, actualHours: 12 },
+      { key: 'tutoring.geometry', name: { en: 'Geometry finals review', es: 'Repaso final de geometría' }, fee: 120, estHours: 4, actualHours: 6 }
     ]
   },
   {
@@ -61,9 +61,9 @@ export const PRESETS = Object.freeze([
     plan: { startingBuffer: 150, bufferMonths: 2, reinvestPct: 25, stressStart: 5, stressMode: 'zero' },
     pricing: { takeHomeGoal: 500, billableHoursWeek: 12, adminPct: 15, overheadMonthly: 60, weeksOff: 10, currentRate: 18, minimumWage: 7.25, projectHours: 3, scopeBufferPct: 10 },
     projects: [
-      { name: { en: 'Corner lot spring cleanup', es: 'Limpieza de primavera, lote de esquina' }, fee: 120, estHours: 4, actualHours: 6.5 },
-      { name: { en: 'Weekly mow, Oak Street', es: 'Corte semanal, calle Oak' }, fee: 35, estHours: 1.25, actualHours: 1.5 },
-      { name: { en: 'Holiday pet sitting (5 days)', es: 'Cuidado de mascotas en vacaciones (5 días)' }, fee: 150, estHours: 7.5, actualHours: 7 }
+      { key: 'lawn.cleanup', name: { en: 'Corner lot spring cleanup', es: 'Limpieza de primavera, lote de esquina' }, fee: 120, estHours: 4, actualHours: 6.5 },
+      { key: 'lawn.mow', name: { en: 'Weekly mow, Oak Street', es: 'Corte semanal, calle Oak' }, fee: 35, estHours: 1.25, actualHours: 1.5 },
+      { key: 'lawn.pets', name: { en: 'Holiday pet sitting (5 days)', es: 'Cuidado de mascotas en vacaciones (5 días)' }, fee: 150, estHours: 7.5, actualHours: 7 }
     ]
   },
   {
@@ -82,9 +82,9 @@ export const PRESETS = Object.freeze([
     plan: { startingBuffer: 200, bufferMonths: 3, reinvestPct: 35, stressStart: 7, stressMode: 'top' },
     pricing: { takeHomeGoal: 450, billableHoursWeek: 8, adminPct: 40, overheadMonthly: 70, weeksOff: 4, currentRate: 22, minimumWage: 7.25, projectHours: 12, scopeBufferPct: 20 },
     projects: [
-      { name: { en: 'Custom icon set commission', es: 'Encargo de un set de íconos' }, fee: 180, estHours: 6, actualHours: 9.5 },
-      { name: { en: 'Brand kit commission', es: 'Encargo de un kit de marca' }, fee: 250, estHours: 8, actualHours: 11 },
-      { name: { en: 'Sponsored tutorial video', es: 'Video tutorial patrocinado' }, fee: 300, estHours: 10, actualHours: 9 }
+      { key: 'creator.icons', name: { en: 'Custom icon set commission', es: 'Encargo de un set de íconos' }, fee: 180, estHours: 6, actualHours: 9.5 },
+      { key: 'creator.brand', name: { en: 'Brand kit commission', es: 'Encargo de un kit de marca' }, fee: 250, estHours: 8, actualHours: 11 },
+      { key: 'creator.video', name: { en: 'Sponsored tutorial video', es: 'Video tutorial patrocinado' }, fee: 300, estHours: 10, actualHours: 9 }
     ]
   }
 ]);
