@@ -1,0 +1,14 @@
+{
+  "name": "hustleledger",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline youth freelance and gig-income workbench for 2026 taxes, cash flow, runway and pricing. English and Spanish. Zero dependencies.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test --test-concurrency=1",
+    "audit": "node tests/browser-audit.mjs",
+    "serve": "node tools/serve.mjs"
+  },
+  "engines": { "node": ">=22.0.0" }
+}

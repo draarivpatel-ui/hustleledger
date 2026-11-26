@@ -7,9 +7,10 @@
 //      the start of April, June and September (the Apr 15, Jun 15 and Sep 15 due dates); what is
 //      left in December is the Jan 15, 2027 payment. Paying each period's own accrual is the idea
 //      behind the annualized income installment method (Form 2210 Schedule AI) for seasonal income.
-//   2. Lean-Month Runway Buffer: business cash after tax. It pays the steady owner draw. Its target
-//      is the larger of (buffer months x monthly need) and the deficit still ahead in the plan, so
-//      a busy month never skims away money a known lean month will need.
+//   2. Lean-Month Runway Buffer: business cash after tax. It pays the steady owner draw and never
+//      plans to fall below a floor of one month of average costs. Its target is the larger of
+//      (buffer months x monthly need) and the floor plus the deficit still ahead in the plan, so a
+//      busy month never skims away money a known lean month will need.
 //   3. Operating Reinvestment and Steady Owner Draw: the steady draw paid every month, plus any
 //      buffer overflow, split between reinvestment and an owner bonus.
 
@@ -51,10 +52,14 @@ export function taxVaultPlan(profit, setAsidePct) {
   return rows;
 }
 
-/** Largest whole-dollar steady draw (cents) that never runs the buffer short over the plan. */
-export function maxSafeDraw(afterTax, startingBufferCents) {
+/**
+ * Largest whole-dollar steady draw (cents) that keeps every month-end buffer at or above the
+ * floor (one month of average costs), so owner pay never runs short and the business can still
+ * pay its own bills for a month: start + after-tax profit through month m - (m + 1) x draw >= floor.
+ */
+export function maxSafeDraw(afterTax, startingBufferCents, floorCents = 0) {
   let best = Infinity;
-  let cum = startingBufferCents;
+  let cum = startingBufferCents - floorCents;
   for (let m = 0; m < MONTHS; m += 1) {
     cum += afterTax[m];
     best = Math.min(best, cum / (m + 1));
@@ -63,8 +68,8 @@ export function maxSafeDraw(afterTax, startingBufferCents) {
   return Math.floor(best / 100) * 100;
 }
 
-/** Buffer target per month: max(bufferMonths x need, deficit still ahead in the plan). */
-export function bufferTargets(afterTax, drawCents, needCents, bufferMonths) {
+/** Buffer target per month: max(bufferMonths x need, floor + deficit still ahead in the plan). */
+export function bufferTargets(afterTax, drawCents, needCents, bufferMonths, floorCents = 0) {
   const base = mulDivHalfUp(needCents, Math.round(bufferMonths * 10), 10);
   const out = [];
   for (let m = 0; m < MONTHS; m += 1) {
@@ -74,7 +79,7 @@ export function bufferTargets(afterTax, drawCents, needCents, bufferMonths) {
       run += drawCents - afterTax[k];
       worst = Math.max(worst, run);
     }
-    out.push(Math.max(base, worst));
+    out.push(Math.max(base, worst + floorCents));
   }
   return { base, targets: out };
 }
@@ -136,11 +141,12 @@ export function runCashflow(schedule, settings) {
   const startCents = toCents(settings.startingBuffer || 0);
   const vaultRows = taxVaultPlan(profit, settings.setAsidePct || 0);
   const afterTax = vaultRows.map((r) => r.afterTax);
-  const autoDraw = maxSafeDraw(afterTax, startCents);
-  const draw = settings.drawMode === 'fixed' ? toCents(settings.fixedDraw || 0) : autoDraw;
   const avgExpense = Math.round(sum(expense) / MONTHS);
+  const floor = avgExpense;
+  const autoDraw = maxSafeDraw(afterTax, startCents, floor);
+  const draw = settings.drawMode === 'fixed' ? toCents(settings.fixedDraw || 0) : autoDraw;
   const need = draw + avgExpense;
-  const { base: baseTarget, targets } = bufferTargets(afterTax, draw, need, settings.bufferMonths || 0);
+  const { base: baseTarget, targets } = bufferTargets(afterTax, draw, need, settings.bufferMonths || 0, floor);
   const months = simulate(income, expense, vaultRows, draw, targets, startCents, settings.reinvestPct || 0);
 
   const totals = {
@@ -168,8 +174,10 @@ export function runCashflow(schedule, settings) {
   let actionMonth = -1;
   for (let m = st.start; m < MONTHS; m += 1) if (sMonths[m].buffer < threshold) { actionMonth = m; break; }
   const stressShortfall = sum(sMonths.map((x) => x.shortfall));
-  const stressSafeDraw = maxSafeDraw(sVault.map((r) => r.afterTax), startCents);
-  const status = stressShortfall > 0 || runwayMonths < 2 ? 'act' : runwayMonths < 3 ? 'watch' : 'steady';
+  const stressSafeDraw = maxSafeDraw(sVault.map((r) => r.afterTax), startCents, floor);
+  // Act: owner pay runs short or under 2 months of runway. Watch: under 3 months, or the buffer
+  // crosses the action threshold at any point after the pause starts. Steady otherwise.
+  const status = stressShortfall > 0 || runwayMonths < 2 ? 'act' : runwayMonths < 3 || actionMonth >= 0 ? 'watch' : 'steady';
   let sLowest = startCents;
   sMonths.forEach((x) => { if (x.buffer < sLowest) sLowest = x.buffer; });
 
@@ -178,7 +186,7 @@ export function runCashflow(schedule, settings) {
   return {
     months: months.map((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, d(v)]))),
     draw: d(draw), autoDraw: d(autoDraw), drawMode: settings.drawMode === 'fixed' ? 'fixed' : 'auto',
-    need: d(need), avgExpense: d(avgExpense), baseTarget: d(baseTarget),
+    need: d(need), avgExpense: d(avgExpense), floor: d(floor), baseTarget: d(baseTarget),
     targets: targets.map(d),
     totals: Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, d(v)])),
     buckets: {
@@ -195,6 +203,7 @@ export function runCashflow(schedule, settings) {
       }
     },
     shortfallMonths: months.filter((x) => x.shortfall > 0).length,
+    belowFloorMonths: months.filter((x) => x.buffer < floor).length,
     deficitMonths: months.filter((x) => x.buffer < 0).length,
     stress: {
       mode: settings.stressMode === 'zero' ? 'zero' : 'top', start: st.start, topIndex: st.topIndex,

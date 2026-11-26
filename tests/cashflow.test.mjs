@@ -31,6 +31,15 @@ test('a known lean season is protected: one $3,000 month funds a $250 draw all y
   assert.equal(r.shortfallMonths, 0);
 });
 
+test('hand vector: the buffer keeps a floor of one month of average costs', () => {
+  // After tax 900 a month, floor 100: draw <= (900 - 100) / 1 in January -> $800.
+  const r = runCashflow({ streams: [{ monthly: flat(1000) }], expenses: [{ monthly: flat(100) }] }, { setAsidePct: 0, startingBuffer: 0, bufferMonths: 0, reinvestPct: 0, drawMode: 'auto', stressStart: 0, stressMode: 'zero' });
+  assert.equal(r.floor, 100);
+  assert.equal(r.draw, 800);
+  assert.ok(r.months.every((x) => x.buffer === 100), 'buffer sits on the floor all year');
+  assert.equal(r.totals.bonus, 1100, 'the 100 a month above the floor from February on is overflow');
+});
+
 test('hand vector: 60-day zero-revenue pause runway, shortfall and safe draw', () => {
   const r = runCashflow({ streams: [{ monthly: flat(1000) }], expenses: [] }, { setAsidePct: 0, startingBuffer: 600, bufferMonths: 6, reinvestPct: 0, drawMode: 'auto', stressStart: 4, stressMode: 'zero' });
   assert.equal(r.draw, 1050); // (600 + 12,000) / 12
@@ -71,12 +80,13 @@ for (const p of PRESETS) {
     assert.equal(cents(a.tax) + cents(a.buffer) + cents(a.owner) + cents(a.reinvest), cents(r.totals.profit));
     assert.equal(cents(r.buckets.tax.paid) + cents(r.buckets.tax.dueJan15), cents(r.buckets.tax.setAside));
   });
-  test(`preset ${p.id}: the auto draw never runs short and is the largest safe whole dollar`, () => {
+  test(`preset ${p.id}: the auto draw never runs short, keeps the floor, and is the largest such whole dollar`, () => {
     const r = presetRun(p);
     assert.equal(r.shortfallMonths, 0);
-    assert.ok(r.draw > 0);
+    assert.equal(r.belowFloorMonths, 0);
+    assert.ok(r.draw > 0 && r.floor > 0);
     const plusOne = presetRun(p, { drawMode: 'fixed', fixedDraw: r.draw + 1 });
-    assert.ok(plusOne.shortfallMonths > 0, `${p.id}: $1 more must run short`);
+    assert.ok(plusOne.belowFloorMonths > 0 || plusOne.shortfallMonths > 0, `${p.id}: $1 more must break the floor`);
   });
 }
 

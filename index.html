@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Offline youth freelance and gig-income workbench for 2026 taxes, cash flow, runway and pricing. English and Spanish.">
+  <title>HustleLedger</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main" id="skip-link">Skip to the workbench</a>
+  <div class="screen" id="screen">
+    <header class="masthead">
+      <h1 id="app-title">HustleLedger</h1>
+      <div class="tools">
+        <div class="seg" role="group" id="lang-group" aria-label="Language">
+          <button type="button" data-lang="en" lang="en" aria-pressed="true">EN</button>
+          <button type="button" data-lang="es" lang="es" aria-pressed="false">ES</button>
+        </div>
+        <button type="button" class="btn" id="btn-selftest">Run self-test</button>
+        <button type="button" class="btn btn-ink" id="btn-print">Print action sheet</button>
+      </div>
+    </header>
+    <main id="main" tabindex="-1">
+      <p class="notice" id="link-notice" role="status" hidden></p>
+      <section class="presets" aria-labelledby="presets-title">
+        <h2 id="presets-title" class="sec-title">Sample profiles</h2>
+        <div class="preset-grid" id="preset-grid" role="radiogroup" aria-labelledby="presets-title"></div>
+      </section>
+      <section class="kpis" aria-labelledby="kpi-title">
+        <h2 id="kpi-title" class="sec-title">Your 2026 numbers</h2>
+        <div class="kpi-grid" id="kpi-grid"></div>
+      </section>
+      <div class="tabbar" role="tablist" id="tabbar" aria-label="Workbench sections"></div>
+      <div id="panels"></div>
+      <noscript><p class="notice">HustleLedger runs entirely in your browser and needs JavaScript turned on.</p></noscript>
+    </main>
+  </div>
+  <section class="print-sheet" id="print-sheet" aria-hidden="true"></section>
+  <p class="disclaimer" id="disclaimer" role="note">Educational planning estimator for 2026 federal rules, not licensed tax or legal advice.</p>
+  <dialog id="selftest-dialog" aria-labelledby="selftest-title">
+    <h2 id="selftest-title">Self-test</h2>
+    <p id="selftest-summary" role="status"></p>
+    <ol id="selftest-list" class="selftest-list"></ol>
+    <button type="button" class="btn btn-ink" id="selftest-close">Close</button>
+  </dialog>
+</body>
+</html>
