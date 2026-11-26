@@ -96,6 +96,16 @@ test('project names from a link are cleaned of control and invisible characters'
   assert.equal(r.notices.filter((n) => n.key === 'pj').length, 3);
 });
 
+test('sample project names come in the page language', () => {
+  assert.equal(defaultState('webdesign', 'en').projects[0].name, 'Bakery landing page');
+  assert.equal(defaultState('webdesign', 'es').projects[0].name, 'P\u00E1gina de una panader\u00EDa');
+  for (const id of PRESET_IDS) {
+    const en = defaultState(id, 'en').projects.map((p) => p.name);
+    const es = defaultState(id, 'es').projects.map((p) => p.name);
+    assert.ok(en.every((n, i) => n && es[i] && n !== es[i]), id);
+  }
+});
+
 test('every scalar field has a unique hash key', () => {
   const keys = FIELDS.map((f) => f.h);
   assert.equal(new Set(keys).size, keys.length);

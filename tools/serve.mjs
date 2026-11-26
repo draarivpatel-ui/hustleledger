@@ -12,7 +12,7 @@ export function createServer(dir = root) {
     try {
       const url = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
       const file = path.resolve(dir, url === '/' ? 'index.html' : url.slice(1));
-      if (!file.startsWith(dir + path.sep) || file.includes(`${path.sep}.`) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      if (!file.startsWith(dir + path.sep) || path.relative(dir, file).split(path.sep).some((seg) => seg.startsWith('.')) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
         res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
         return;
       }

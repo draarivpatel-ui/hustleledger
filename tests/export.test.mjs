@@ -8,7 +8,7 @@ test('CSV neutralizes formula triggers, including after whitespace and invisible
   const dangerous = [
     '=1+1', '+1', '-1', '@SUM(A1)', '\t=1', '\r=1', '\n=1', ' =cmd', '\u00A0=x', '\u200B=x', '\u200E+x',
     '\uFEFF@x', '\u2060-x', '\u0001=x', '\u3000=x', '\uFF1Dx', '\uFF0Bx', '\uFF0Dx', '\uFF20x', '\u2212x',
-    '  \u200B \u202E=HYPERLINK("http://x")', '\u180E=x', '\uFE0F=x', '\u3164=x'
+    '  \u200B \u202E=HYPERLINK("http://x")', '\u180E=x', '\uFE0F=x', '\u3164=x', '\u200B\tx', ' \rx', '\u200E\u200B\nx'
   ];
   for (const d of dangerous) assert.ok(neutralizeCell(d).startsWith("'"), JSON.stringify(d));
   for (const s of ['Bakery site', '100', 'A=B', 'x-1', "'already"]) assert.equal(neutralizeCell(s), s);

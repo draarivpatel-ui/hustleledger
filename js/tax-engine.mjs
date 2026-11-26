@@ -9,9 +9,9 @@
 //     line 10 = 12.4% up to the wage base minus W-2 Social Security wages; line 11 = 2.9%;
 //     line 13 = 50% of SE tax as an adjustment to income.
 //   Form 8959: 0.9% Additional Medicare Tax above $200,000 (single), not indexed.
-//   Pub 501 standard deduction worksheet for dependents: earned income for a self-employed
-//     dependent = Schedule 1 line 3 (business income) minus line 15 (deductible part of SE tax),
-//     consistent with IRC 63(c)(5) and 32(c)(2)(A)(ii).
+//   Form 1040 instructions, Standard Deduction Worksheet for Dependents footnote (Pub 501): earned
+//     income = Form 1040 line 1z wages plus Schedule 1 line 3 (business income) minus Schedule 1
+//     line 15 (deductible part of SE tax), floored at zero; see IRC 63(c)(5).
 //   Form 1040-ES: estimated payments generally needed when you expect to owe $1,000 or more
 //     after withholding, and withholding is less than the smaller of 90% of this year's tax or
 //     100% of last year's tax (110% if last year's AGI was over $150,000, not modeled).
@@ -65,6 +65,7 @@ export const SOURCES = Object.freeze([
   { id: 'ssa', label: 'SSA: 2026 contribution and benefit base $184,500', url: 'https://www.ssa.gov/OACT/COLA/cbbdet.html' },
   { id: 'sse', label: 'IRS Schedule SE (Form 1040) and instructions', url: 'https://www.irs.gov/forms-pubs/about-schedule-se-form-1040' },
   { id: 'p501', label: 'IRS Publication 501: standard deduction for dependents', url: 'https://www.irs.gov/publications/p501' },
+  { id: 'i1040', label: 'Instructions for Form 1040: dependent standard deduction worksheet', url: 'https://www.irs.gov/instructions/i1040gi' },
   { id: 'es', label: 'IRS Form 1040-ES: estimated tax for individuals', url: 'https://www.irs.gov/forms-pubs/about-form-1040-es' },
   { id: 'p505', label: 'IRS Publication 505: tax withholding and estimated tax', url: 'https://www.irs.gov/publications/p505' }
 ]);

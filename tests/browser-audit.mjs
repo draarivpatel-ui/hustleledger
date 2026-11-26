@@ -196,7 +196,7 @@ const ES_LEAKS = (enOnly) => `(() => {
       if (s && en.has(s)) leaks.push(s);
     }
     for (const el of rootEl.querySelectorAll('[aria-label], [title], [placeholder]')) {
-      for (const a of ['aria-label', 'title', 'placeholder']) { const v = el.getAttribute(a); if (v && en.has(v.trim())) leaks.push(a + ':' + v); }
+      for (const a of ['aria-label', 'title', 'placeholder']) { const v = el.getAttribute(a); if (v && [...en].some((e) => v.trim() === e || (e.length > 12 && v.includes(e)))) leaks.push(a + ':' + v); }
     }
   }
   return leaks.slice(0, 8);
@@ -326,7 +326,9 @@ async function main() {
       check(`${label}: SVG text rendered, unclipped, no overlap`, ok, list.map((s) => `${s.id} n=${s.n} zero=${s.zero} clip=${s.clipped.slice(0, 2).join('|')} ov=${s.overlaps.join('|')}`).join('; ') || 'no charts');
     };
 
-    const enOnly = Object.keys(DICT.en).filter((k) => DICT.en[k] !== DICT.es[k] && !/\{/.test(DICT.en[k]) && DICT.en[k].length > 1).map((k) => DICT.en[k]);
+    const { PRESETS } = await import('../js/presets.mjs');
+    const enOnly = [...Object.keys(DICT.en).filter((k) => DICT.en[k] !== DICT.es[k] && !/\{/.test(DICT.en[k]) && DICT.en[k].length > 1).map((k) => DICT.en[k]),
+      ...PRESETS.flatMap((p) => p.projects.map((x) => x.name.en))];
     const hashFor = (presetId, lang, mutate) => { const s = defaultState(presetId, lang); if (mutate) mutate(s); return serializeHash(s); };
 
     // ---------- 1. three viewports x EN/ES x every tab ----------
@@ -372,6 +374,15 @@ async function main() {
         check(`${lang} preset ${id}: URL hash carries the preset`, (await cdp.eval('location.hash')).includes(`&p=${id}&`));
       }
     }
+
+    // ---------- 2b. switching language translates untouched sample project names ----------
+    await load(hashFor('webdesign', 'en'));
+    await tab('projects');
+    await click('[data-lang="es"]', 'ES button');
+    check('ES button translates sample project names and keeps focus', (await cdp.eval(`document.getElementById('p-0-name').value`)) === defaultState('webdesign', 'es').projects[0].name && (await cdp.eval('document.activeElement.dataset.lang')) === 'es');
+    await type('#p-1-name', 'Mi propio cliente');
+    await click('[data-lang="en"]', 'EN button');
+    check('EN button keeps a renamed project as the user typed it', (await cdp.eval(`document.getElementById('p-1-name').value`)) === 'Mi propio cliente' && (await cdp.eval(`document.getElementById('p-0-name').value`)) === 'Bakery landing page');
 
     // ---------- 3. strict input errors, EN then ES ----------
     for (const lang of ['en', 'es']) {

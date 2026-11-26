@@ -122,7 +122,7 @@ export function defaultState(presetId = 'webdesign', lang = 'en') {
     ...p.pricing,
     streams: p.streams.map((s) => s.monthly.slice()),
     expenses: p.expenses.map((e) => e.monthly.slice()),
-    projects: p.projects.map((x) => ({ ...x }))
+    projects: p.projects.map((x) => ({ name: x.name[lang === 'es' ? 'es' : 'en'], fee: x.fee, estHours: x.estHours, actualHours: x.actualHours }))
   };
 }
 

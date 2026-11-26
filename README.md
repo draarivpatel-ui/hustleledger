@@ -41,7 +41,7 @@ All constants live in `js/tax-engine.mjs` and apply to tax year 2026 only.
 | SE tax adjustment | 50% of SE tax is deducted from income | Schedule SE line 13 |
 | Standard deduction, single | `$16,100` | Rev. Proc. 2025-32 |
 | Standard deduction, dependent | greater of `$1,350` or earned income plus `$450`, never above `$16,100` | Rev. Proc. 2025-32, Pub 501 |
-| Earned income for a self-employed dependent | business income minus the deductible half of SE tax | Pub 501 worksheet, IRC 63(c)(5) and 32(c)(2)(A)(ii) |
+| Earned income for a dependent | W-2 wages (Form 1040 line 1z) plus business income (Schedule 1 line 3) minus the deductible half of SE tax (Schedule 1 line 15), never below zero | Form 1040 instructions, dependent standard deduction worksheet, IRC 63(c)(5) |
 | Federal brackets, single | 10% to `$12,400`, 12% to `$50,400`, 22% to `$105,700`, 24% to `$201,775`, 32% to `$256,225`, 35% to `$640,600`, 37% above | Rev. Proc. 2025-32 |
 | QBI deduction (optional, on by default) | 20% of business income after the SE deduction, capped at 20% of taxable income before it | IRC 199A |
 | Estimated tax | needed when you expect to owe `$1,000` or more after withholding and withholding is under the smaller of 90% of 2026 tax or 100% of 2025 tax | Form 1040-ES, Pub 505 |
@@ -74,8 +74,9 @@ The buffer target each month is the larger of (buffer months x monthly need) and
 - Real state brackets, deductions and credits. The state line is a flat rate on AGI.
 - The IRS Tax Table, which can differ from the rate schedule by a few dollars below `$100,000`.
 - The new `$400` minimum QBI deduction, the 110% prior-year safe harbor above `$150,000` AGI, and home office or vehicle methods.
+- Lower rates on qualified dividends and capital gains. Interest and dividends are taxed here at ordinary rates.
 
-Leaving out the minimum QBI deduction and credits can only make the estimate higher than the real bill, which is the safe direction for a reserve.
+Leaving out the minimum QBI deduction, credits and the lower dividend rates can only make the estimate higher than the real bill, which is the safe direction for a reserve.
 
 ## Input safety
 
@@ -102,9 +103,9 @@ node tests/browser-audit.mjs
 
 | Suite | Count |
 | --- | --- |
-| Unit tests | 79 |
-| Unit test files | 10 |
-| Browser audit checks | 260 |
+| Unit tests | 81 |
+| Unit test files | 11 |
+| Browser audit checks | 262 |
 | Print PDFs checked | 10 (4 profiles x English and Spanish, plus a maximum-range scenario in both), each exactly 1 page |
 
 The unit tests cover hand-worked tax vectors (the `$399` versus `$400` net earnings line, the OASDI cap boundary, dependent versus single deductions, state tax, quarterly thresholds and safe harbors), cash-flow conservation and the vault schedule, pricing and scope creep, the strict parser and plain-decimal hash round trip, CSV injection defense, JSON validation, English and Spanish parity, chart layout and repository hygiene. `tests/readme-count.test.mjs` runs the rest of the suite with the TAP reporter and fails unless this table states the exact count, and the browser audit checks its own count the same way.
@@ -136,6 +137,7 @@ The browser audit starts a local server and a headless Chrome with a fresh empty
 - [SSA contribution and benefit base](https://www.ssa.gov/OACT/COLA/cbbdet.html)
 - [IRS Schedule SE](https://www.irs.gov/forms-pubs/about-schedule-se-form-1040)
 - [IRS Publication 501](https://www.irs.gov/publications/p501)
+- [Instructions for Form 1040](https://www.irs.gov/instructions/i1040gi)
 - [IRS Form 1040-ES](https://www.irs.gov/forms-pubs/about-form-1040-es)
 - [IRS Publication 505](https://www.irs.gov/publications/p505)
 

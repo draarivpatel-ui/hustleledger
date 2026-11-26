@@ -157,7 +157,7 @@ function buildTaxes() {
         h('p', { class: 'note', text: L('tax.vaultNote') })),
       h('section', { class: 'card' },
         h('details', {}, h('summary', { text: L('tax.how') }), h('ol', { class: 'how' }, [1, 2, 3, 4, 5, 6].map((i) => h('li', { text: L(`tax.how.${i}`) })))),
-        h('details', {}, h('summary', { text: L('tax.notModeled') }), h('ul', { class: 'how' }, [1, 2, 3, 4].map((i) => h('li', { text: L(`tax.nm.${i}`) })))),
+        h('details', {}, h('summary', { text: L('tax.notModeled') }), h('ul', { class: 'how' }, [1, 2, 3, 4, 5].map((i) => h('li', { text: L(`tax.nm.${i}`) })))),
         h('details', {}, h('summary', { text: L('tax.sources') }), h('ul', { class: 'how' }, SOURCES.map((s) => h('li', {}, h('a', { href: s.url, rel: 'noopener noreferrer', target: '_blank', lang: 'en', text: s.label })))))))));
 }
 
@@ -652,7 +652,11 @@ function onClick(e) {
   const el = e.target.closest('button');
   if (!el) return;
   if (el.dataset.lang && el.dataset.lang !== state.lang) {
+    const from = state.lang;
     state.lang = el.dataset.lang;
+    // Sample project names follow the language until the user renames them.
+    const samples = getPreset(state.preset).projects;
+    state.projects.forEach((p, i) => { if (samples[i] && p.name === samples[i].name[from]) p.name = samples[i].name[state.lang]; });
     invalid.clear();
     buildShell(`[data-lang="${state.lang}"]`);
     refresh();
@@ -719,7 +723,7 @@ function openSelfTest() {
   const failed = rows.filter((r) => !r.ok).length;
   document.documentElement.dataset.selftest = failed ? 'fail' : 'pass';
   $('selftest-summary').textContent = failed ? L('self.fail', { n: failed, total: rows.length }) : L('self.pass', { n: rows.length, total: rows.length });
-  $('selftest-list').replaceChildren(...rows.map((r) => h('li', { class: r.ok ? 'ok' : 'bad' }, h('span', { class: 'mark', 'aria-hidden': 'true', text: r.ok ? '✓' : '✗' }), ` ${r.name}`)));
+  $('selftest-list').replaceChildren(...rows.map((r) => h('li', { class: r.ok ? 'ok' : 'bad' }, h('span', { class: 'mark', 'aria-hidden': 'true', text: r.ok ? '✓' : '✗' }), ` ${L(r.key, r.params)}`)));
   const dlg = $('selftest-dialog');
   if (!dlg.open) dlg.showModal();
 }

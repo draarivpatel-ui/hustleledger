@@ -14,9 +14,10 @@ const TRIGGER = /^[=+\-@\uFF1D\uFF0B\uFF0D\uFF20\uFE62\uFE63\uFE66\u2212]/;
 /** Prefix ' to any text a spreadsheet could read as a formula. */
 export function neutralizeCell(text) {
   const s = String(text);
-  if (/^[\t\r\n]/.test(s)) return `'${s}`;
-  const probe = s.replace(LEADING_INVISIBLE, '');
-  if (TRIGGER.test(probe)) return `'${s}`;
+  const lead = (s.match(LEADING_INVISIBLE) || [''])[0];
+  // A tab, CR or LF anywhere in the leading invisible run, or a trigger right after it.
+  if (/[\t\r\n]/.test(lead)) return `'${s}`;
+  if (TRIGGER.test(s.slice(lead.length))) return `'${s}`;
   return s;
 }
 
