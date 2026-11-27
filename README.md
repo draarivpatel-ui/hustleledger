@@ -22,7 +22,7 @@ That sentence is pinned to the bottom of every screen in both languages and prin
 
 Four completely synthetic sample profiles are included and each is labeled as an illustrative sample profile in the app.
 
-1. Teen Web Design Studio (Texas, dependent), with project site builds, monthly care-plan retainers, and hosting and domain costs.
+1. Student Web Design Studio (a state with no income tax, dependent), with project site builds, monthly care-plan retainers, and hosting and domain costs.
 2. STEM and Math Tutoring (independent high school senior, single filer), with a school-year peak, a summer dip, a summer W-2 job and a flat state estimate.
 3. Lawn and Pet-Care Route (Florida, seasonal), with heavy spring and summer work, a winter trough, fuel costs and a new mower in March.
 4. Creator Micro-Shop (Washington, irregular payouts), with lumpy launch months and platform fees on every sale.
@@ -46,7 +46,7 @@ All constants live in `js/tax-engine.mjs` and apply to tax year 2026 only.
 | QBI deduction (optional, on by default) | 20% of business income after the SE deduction, capped at 20% of taxable income before it. This solo-proprietor model has zero W-2 employee wages paid by the business and zero UBIA qualified property, so the deduction phases out linearly from `$201,750` to `$276,750` of taxable income before QBI and reaches `$0` at the top | IRC 199A |
 | Estimated tax | needed when you expect to owe `$1,000` or more after withholding and withholding is under the smaller of 90% of 2026 tax or 100% of 2025 tax (110% when the user says 2025 AGI was over `$150,000`). The app presents this only as a simplified safe-harbor estimate, never as a Form 2210 or Schedule AI determination | Form 1040-ES, Pub 505 |
 | 2026 due dates | Apr 15, 2026, Jun 15, 2026, Sep 15, 2026, Jan 15, 2027 (all weekdays, so no weekend shift) | Form 1040-ES |
-| State income tax | 0% for Texas, Florida and Washington, or a flat-rate estimate from 0% to 13.3% of AGI | user choice |
+| State income tax | 0% for a state with no income tax (including Florida and Washington), or a flat-rate estimate from 0% to 13.3% of AGI | user choice |
 
 Every amount is held as integer cents and every rate line rounds half away from zero to the cent, the way a paper worksheet is filled in one line at a time. For example, `$9,235.00` of net earnings gives `$1,145.14` of Social Security tax and `$267.815`, which rounds to `$267.82`, of Medicare tax.
 
