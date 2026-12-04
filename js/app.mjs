@@ -17,6 +17,7 @@ const $ = (id) => document.getElementById(id);
 let state;
 let results;
 let currentTab = 'taxes';
+let judgeDemoActive = false;
 const invalid = new Set();
 const TABS = ['taxes', 'cashflow', 'stress', 'pricing', 'projects', 'data'];
 const markUserEdit = () => { state.isSyntheticSample = false; };
@@ -103,6 +104,14 @@ function buildShell(focusSelector) {
   $('btn-selftest').textContent = L('btn.selftest');
   $('btn-print').textContent = L('btn.print');
   $('hero-framing').textContent = L('hero.framing');
+  $('judge-demo-title').textContent = L('judge.title');
+  $('btn-judge-demo').textContent = L('judge.button');
+  $('judge-demo-metrics').setAttribute('aria-label', L('judge.metrics'));
+  if (!judgeDemoActive) {
+    $('judge-demo-status').textContent = L('judge.ready');
+    $('judge-demo-verdict').textContent = '';
+    $('judge-demo-metrics').replaceChildren();
+  }
   $('presets-title').textContent = L('presets.title');
   $('kpi-title').textContent = L('kpi.title');
   $('disclaimer').textContent = L('disclaimer');
@@ -285,6 +294,69 @@ function syncDisabled() {
   set('fixedDraw', state.drawMode === 'auto');
 }
 
+// ---------- judge demo ----------
+function judgeScenario() {
+  const s = defaultState('tutoring', state.lang);
+  s.filingStatus = 'single';
+  s.stateCode = 'OTHER';
+  s.stateRatePct = 3;
+  s.w2Wages = 42000;
+  s.w2Withholding = 3000;
+  s.unearnedIncome = 0;
+  s.priorYearKnown = false;
+  s.priorYearTax = 0;
+  s.priorAgiOver150k = false;
+  s.qbi = true;
+  s.setAsideMode = 'auto';
+  s.streams = [
+    [500, 550, 600, 650, 700, 350, 250, 250, 600, 700, 750, 650],
+    [150, 200, 250, 350, 300, 0, 0, 0, 200, 300, 300, 150]
+  ];
+  s.isSyntheticSample = false;
+  return s;
+}
+
+function renderJudgeDemo() {
+  const status = $('judge-demo-status');
+  const verdict = $('judge-demo-verdict');
+  const metrics = $('judge-demo-metrics');
+  if (!status || !verdict || !metrics) return;
+  if (!judgeDemoActive) {
+    status.textContent = L('judge.ready');
+    verdict.textContent = '';
+    metrics.replaceChildren();
+    return;
+  }
+  const { tax } = results;
+  const noQbiTax = compute({ ...state, qbi: false }).tax;
+  const qbiSaved = Math.max(0, noQbiTax.federalTotal - tax.federalTotal);
+  const perPayout = pct(state.lang, tax.perPayoutRecommendedPct / 100, 1);
+  const first = tax.quarters[0];
+  const rows = [
+    ['judge.m.payout', perPayout],
+    ['judge.m.se', $m(tax.seTax, 2)],
+    ['judge.m.qbi', $m(qbiSaved, 2)],
+    ['judge.m.es', $m(first.penaltySafe, 2)],
+    ['judge.m.reserve', $m(first.reserve, 2)],
+    ['judge.m.cliff', tax.owesSE ? L('judge.cliff.crossed', { ne: $m(tax.netEarningsSE, 2) }) : L('judge.cliff.clear')]
+  ];
+  metrics.replaceChildren(...rows.map(([key, value]) => h('div', { class: 'judge-demo__metric' },
+    h('dt', { text: L(key) }), h('dd', { text: value }))));
+  status.textContent = L('judge.done');
+  verdict.textContent = L(tax.estimatesRequired ? 'judge.verdict.required' : 'judge.verdict.reserve', {
+    pct: perPayout, tax: $m(tax.businessTax, 2), saved: $m(qbiSaved, 2), reserve: $m(first.reserve, 2)
+  });
+}
+
+function runJudgeDemo() {
+  judgeDemoActive = true;
+  state = judgeScenario();
+  invalid.clear();
+  currentTab = 'taxes';
+  buildShell('#btn-judge-demo');
+  refresh();
+}
+
 // ---------- refresh (outputs only) ----------
 function setText(id, text) { const el = $(id); if (el) el.textContent = text; }
 
@@ -420,6 +492,7 @@ function refresh() {
   pjw.hidden = projects.totals.belowMinimumCount === 0;
   pjw.textContent = `${L('pj.below')} (${projects.rows.filter((r) => r.belowMinimum).map((r) => r.name).join(', ')})`;
 
+  renderJudgeDemo();
   renderCharts();
   renderPrint();
   writeHash();
@@ -675,6 +748,8 @@ function onClick(e) {
     refresh();
   } else if (el.id === 'btn-print') {
     window.print();
+  } else if (el.id === 'btn-judge-demo') {
+    runJudgeDemo();
   } else if (el.id === 'btn-selftest') {
     openSelfTest();
   } else if (el.id === 'selftest-close') {

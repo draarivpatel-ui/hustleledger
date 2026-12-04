@@ -8,7 +8,7 @@ Youth income rarely arrives on a payroll schedule. A teen might finish a website
 
 HustleLedger is an offline, bilingual English and Spanish money workbench for teens with freelance, gig, tutoring, creator or route-based income. It turns a 12-month income and expense plan into a 2026 federal and state tax estimate, a per-payment tax set-aside, a three-bucket cash split, steady owner pay, a 60-day client-pause runway test, minimum hourly and project pricing, and a real-pay-per-hour check for scope creep.
 
-The page includes four clearly labeled synthetic sample profiles, a URL hash for saving and sharing, CSV and JSON export, JSON import validation, and a one-page printable action sheet. There is no account, server, tracking or network call.
+The page includes four clearly labeled synthetic sample profiles, a URL hash for saving and sharing, CSV and JSON export, JSON import validation, and a one-page printable action sheet. There is no account, server, tracking or network call. A new Run 30s Judge Demo button sits above the fold, loads a realistic W-2 plus weekend tutoring tax-cliff scenario, runs the real 2026 Schedule SE, QBI and Form 1040-ES engines, and fills a live verdict card with the per-payout reserve, QBI tax saved, quarterly installment and total reserve.
 
 ## How we built it
 
