@@ -102,6 +102,7 @@ function buildShell(focusSelector) {
   }
   $('btn-selftest').textContent = L('btn.selftest');
   $('btn-print').textContent = L('btn.print');
+  $('hero-framing').textContent = L('hero.framing');
   $('presets-title').textContent = L('presets.title');
   $('kpi-title').textContent = L('kpi.title');
   $('disclaimer').textContent = L('disclaimer');

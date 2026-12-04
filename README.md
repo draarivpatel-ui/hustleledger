@@ -1,5 +1,7 @@
 # HustleLedger
 
+**[Open the live demo](https://aariv.xyz/hustleledger/)** | [Source code](https://github.com/draarivpatel-ui/hustleledger)
+
 HustleLedger is an offline, bilingual (English and Spanish) money workbench for teens who earn from freelancing, gig work, tutoring, lawn routes, creator shops and other irregular income. It turns a 12-month income plan into four decisions a young earner actually has to make. How much of every payment to set aside for taxes, how much to pay yourself each month without running dry, how long the business survives if the biggest client disappears for 60 days, and the lowest price that still meets a take-home goal.
 
 Everything runs in one static page. There is no account, no server, no tracking, no font or script download, and no data leaves the browser. Open `index.html` through any static server and it works.
@@ -142,6 +144,10 @@ The browser audit starts a local server and a headless Chrome with a fresh empty
 - [Instructions for Form 1040](https://www.irs.gov/instructions/i1040gi)
 - [IRS Form 1040-ES](https://www.irs.gov/forms-pubs/about-form-1040-es)
 - [IRS Publication 505](https://www.irs.gov/publications/p505)
+
+## Assistance disclosure
+
+Devin, an artificial intelligence coding assistant, helped prepare documentation and copy edits for this submission pass under human direction.
 
 ## License
 

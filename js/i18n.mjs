@@ -13,6 +13,7 @@ const en = {
   'btn.print': 'Print action sheet',
   'btn.selftest': 'Run self-test',
   'skip': 'Skip to the workbench',
+  'hero.framing': 'Irregular youth income makes tax set-asides, owner pay, runway, and pricing hard to decide before the next payment arrives.',
 
   'presets.title': 'Sample profiles',
   'presets.badge': 'Illustrative sample profile',
@@ -346,6 +347,7 @@ const es = {
   'btn.print': 'Imprimir hoja de acción',
   'btn.selftest': 'Ejecutar autoprueba',
   'skip': 'Ir al taller',
+  'hero.framing': 'Los ingresos juveniles irregulares hacen difícil decidir qué apartar para impuestos, pagarte, guardar como autonomía y cobrar antes del próximo pago.',
 
   'presets.title': 'Perfiles de ejemplo',
   'presets.badge': 'Perfil de ejemplo ilustrativo',
